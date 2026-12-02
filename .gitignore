@@ -1,0 +1,6 @@
+.elephants-brain/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+dist/

@@ -1,0 +1,86 @@
+# elephants-brain
+
+Bir mobil uygulamayı fikirden yayına ve canlı operasyona kadar **8 kapılı aşamada**, uzman alt ajanlarla yürüten bir Agent Skill ve Claude Code eklentisi. "Fil unutmaz": tüm durum `.elephants-brain/state.json` içinde tutulur. Hiçbir aşama, üreten ajandan bağımsız iki kontrolden geçmeden kapanmaz. Eksik bulunursa düzeltilir ve yeniden doğrulanır.
+
+```text
+Faz 1 Keşif ve MVP → Faz 2 Ekonomi ⏱ → Faz 3 Mekanik → Faz 4 Tasarım/Erişilebilirlik
+  → [Gate A] → Faz 5 Mimari/Güvenlik/Hukuk ⏱ → Faz 6 QA ve mağaza ön denetimi ⏱
+  → Faz 7 Beta/Yayın/ASO ⏱ → Faz 8 LiveOps → [Final çapraz denetim]
+```
+
+Her faz için döngü: **üret → `verify_gate.py check` → bağımsız denetçi → `verify_gate.py mark`**. FAIL olursa düzeltilir ve döngü baştan çalışır. 5 başarısız denemeden sonra döngü durur ve kök neden raporu çıkar. Bir fazı `VERIFIED_PASS` yapabilen tek yol `mark` komutudur. `mark` yalnızca artefakt kontrolleri geçtiğinde ve artefakttan daha yeni bir PASS denetim raporu varsa çalışır.
+
+## Kurulum
+
+### Claude Code eklentisi (önerilen: skill + 5 alt ajan)
+
+```bash
+claude plugin marketplace add aliemrebuyukkol/elephants-brain
+claude plugin install elephants-brain@elephants-brain-marketplace
+```
+
+### Claude Code, skills klasörü
+
+```bash
+git clone https://github.com/aliemrebuyukkol/elephants-brain ~/.claude/skills/elephants-brain
+```
+
+Depo kökünde `.claude-plugin/plugin.json` olduğu için Claude Code bu klasörü bir sonraki oturumda `elephants-brain@skills-dir` eklentisi olarak yükler: skill ve alt ajanlar birlikte gelir. Hemen yüklemek için oturumda `/reload-plugins` çalıştırın.
+
+### Diğer ajan araçları (Codex, Cursor, Gemini CLI vb.)
+
+```bash
+npx skills add aliemrebuyukkol/elephants-brain
+```
+
+Alt ajan desteği olmayan araçlarda skill, `agents/*.md` dosyalarındaki rol istemlerini genel amaçlı alt ajana verir. Alt ajan hiç yoksa rolleri sırayla kendisi uygular ve üretim ile denetimi ayrı turlarda yapar.
+
+Gereksinim: Python 3.9+ (yalnızca standart kütüphane).
+
+## Kullanım
+
+```text
+/elephants-brain Türkiye ve AB için yapay zekâ destekli kişisel bütçe uygulaması. iOS ve Android. Faz 1'den 8'e kadar yürüt.
+/elephants-brain Mevcut Flutter projemizi Faz 5–7 için denetle, eksikleri kodda düzelt ve doğrula.
+/elephants-brain devam
+```
+
+## Klasör yapısı
+
+```text
+SKILL.md                         orkestratör talimatları
+agents/                          5 uzman alt ajan (denetçi salt okunur)
+references/01–06                 faz bilgisi (2026-12-03 doğrulanmış anlık görüntü), rubrikler, kütüphane
+scripts/verify_gate.py           deterministik kapı doğrulayıcı (init/check/mark/status)
+tests/                           doğrulayıcı ve paket tutarlılığı testleri
+.claude-plugin/                  plugin.json + marketplace.json (eklenti kökü = depo kökü)
+```
+
+## Doğrulayıcının yakaladıkları
+
+- Eksik veya yüzeysel rubrik bölümleri, izin verilmeyen `N/A`, kısa gerekçeli `N/A`.
+- TODO/TBD/Lorem ipsum ve benzeri yer tutucular, boş tablo hücreleri.
+- Bölümler arasında kopyalanmış paragraflar (aynı jenerik metni her bölüme yapıştırmak).
+- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır) veya varsayımsal ("kullanır mısın?") soru.
+- `eb-economics` bloğu: LTV, CAC ve LTV/CAC yeniden hesaplanır. Abartılmış LTV veya 3'ün altındaki oran "VIABLE" olarak geçemez. Dürüst bir `NOT_VIABLE` sonucu kullanıcı kararına (çıkış kodu 2) gider.
+- `eb-aso` bloğu: karakter sınırları ve iOS anahtar kelime alanının **bayt** sınırı (Türkçe karakterler 2 bayt sayılır), boşluk ve tekrar kontrolü.
+- 30'dan az maddeli veya `FAIL` içeren mağaza ön denetimi.
+- Zaman-duyarlı fazlarda eksik veya 180 günden eski `Doğrulama tarihi`.
+- Kod kapsamdaysa `evidence/phase-N.md` içinde komut ve `EXIT_CODE` kanıtı.
+- Artefakttan eski, FAIL içeren veya rubrik maddesini atlayan denetim raporu.
+- `full_v1` modunda Gate A'dan önce Faz 5'e geçiş.
+
+## Geliştirme
+
+```bash
+python3 -m unittest discover -s tests -v
+claude plugin validate . --strict
+```
+
+## Sınırlar
+
+- Ajan gerçek kullanıcıyla görüşemez, mağazaya gönderim yapmaz ve hukuki onay veremez. Bu adımlar `BLOCKED_EXTERNAL` olarak raporlanır.
+- `references/` içindeki mağaza ücretleri, son tarihler ve yönerge numaraları 2026-12-03 tarihli bir anlık görüntüdür. Skill bunları her çalıştırmada resmi kaynaktan yeniden doğrulatır.
+- Doğrulayıcı kaliteyi değil yapıyı ve tutarlılığı ölçer. Kaliteyi bağımsız denetçi değerlendirir. Duman testinde betiğin geçirdiği jenerik bir Faz 1 artefaktını denetçi 7 maddenin 7'sinden FAIL verdi; bu bulgudan sonra kopya içerik denetimi betiğe eklendi.
+
+Lisans: MIT

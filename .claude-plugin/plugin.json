@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "elephants-brain",
+  "version": "2.0.0",
+  "description": "Çok ajanlı, kalıcı bellekli ve kapalı doğrulama döngülü mobil uygulama yaşam döngüsü orkestratörü: 8 kapılı aşama, deterministik doğrulayıcı ve salt okunur bağımsız denetçi.",
+  "author": {
+    "name": "Ali Emre Büyükkol",
+    "url": "https://github.com/aliemrebuyukkol"
+  },
+  "homepage": "https://github.com/aliemrebuyukkol/elephants-brain",
+  "repository": "https://github.com/aliemrebuyukkol/elephants-brain",
+  "license": "MIT",
+  "keywords": ["mobile", "ios", "android", "flutter", "react-native", "kmp", "multi-agent", "owasp-masvs", "wcag", "aso", "kvkk"],
+  "skills": ["./"]
+}

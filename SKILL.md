@@ -1,0 +1,141 @@
+---
+name: elephants-brain
+description: "Çok ajanlı, kalıcı bellekli ve kapalı doğrulama döngülü mobil uygulama yaşam döngüsü orkestratörü: keşif, birim ekonomi ve mağaza ücretleri, davranışsal mekanik, tasarım/erişilebilirlik/i18n, mimari/güvenlik (OWASP MASVS)/KVKK-GDPR-COPPA, QA ve mağaza ön denetimi, beta/yayın/ASO, LiveOps. Her aşama deterministik betik + salt okunur bağımsız denetçiden geçmeden kapanmaz; eksik varsa düzeltip yeniden doğrular. Kullanıcı /elephants-brain dediğinde, bir mobil uygulamayı uçtan uca (fikirden yayına) planlamak/yürütmek, mevcut bir uygulamayı yayına hazırlık için aşama aşama denetlemek veya bu yaşam döngüsünün belirli aşamalarını (ör. ekonomi + mağaza uyumu) tam kapsamlı üretmek istediğinde kullan. Tek bir hata düzeltmesi, küçük UI değişikliği veya tek soruluk mobil sorular için KULLANMA. Use for end-to-end mobile app lifecycle orchestration (iOS, Android, Flutter, React Native, KMP) with verified phase gates."
+license: MIT
+---
+
+# elephants-brain
+
+Bir mobil uygulamayı fikirden yayına ve canlı operasyona kadar **8 aşamada**, uzman alt ajanlara bölerek yürütür. Her aşama, üreten ajandan bağımsız iki kontrolden geçmeden kapanmaz:
+
+1. `scripts/verify_gate.py` — kandırılamayan mekanik kontroller (bölüm varlığı, yer tutucu, boş hücre, LTV/CAC yeniden hesabı, ASO karakter sınırları, tarihli kaynak, komut kanıtı, denetim raporu tazeliği).
+2. `eb-independent-auditor` — yazma aracı olmayan, "kanıtlanana kadar eksiktir" ilkesiyle çalışan denetçi.
+
+Bir aşamayı `VERIFIED_PASS` yapabilen **tek yol** `verify_gate.py mark` komutudur; o da yalnızca artefakt kontrolleri ve güncel bir PASS denetim raporu varsa çalışır. Fil unutmaz: tüm durum `.elephants-brain/state.json` içindedir, oturum kesilse de kaldığı yerden devam edilir.
+
+## 1. Değişmez kurallar
+
+1. **Kapsamı genişletme.** Kullanıcının istediği aşamalar ve mevcut mimari bu skill'den önce gelir. Tek bir hata düzeltmesine 8 aşamalı süreç uygulanmaz.
+2. **Sıra disiplini.** `full_v1` modunda Faz 1–4 ve Gate A geçmeden Faz 5 (kodlama) başlamaz. Bunu betik de zorlar.
+3. **Sıfır yarım iş.** TODO/TBD/FIXME, Lorem ipsum, boş tablo hücresi, "ilk ikisini örnek yazdım" gibi kısaltmalar yasak. Her artefakt eksiksiz dosya olarak `.elephants-brain/artifacts/` altına yazılır.
+4. **Kendi ödevini notlama yok.** Üreten ajan onay veremez. Sıra her zaman: betik kontrolü → bağımsız denetim → `mark`.
+5. **Dürüstlük.** Plan kanıt değildir. Simüle edilmiş kullanıcı görüşmesi gerçek görüşme değildir. Benchmark rakamları varsayımdır (`ASSUMED`), doğrulanmış veri değildir (`VERIFIED`). Çalıştırılmamış test "geçti" yazılamaz. Birim ekonomi tutmuyorsa rakam zorlanmaz; `NOT_VIABLE` yazılır ve kullanıcıya sorulur.
+6. **Zaman-duyarlı bilgi.** Mağaza ücretleri, SDK son tarihleri, yönerge numaraları ve yasal tarihler değişir. `references/` içindeki ⏱ işaretli maddeler bir anlık görüntüdür. Faz 2, 5, 6 ve 7'de bu bilgiler çalışma anında resmi kaynaktan (web araması varsa) yeniden doğrulanır, artefakta `Doğrulama tarihi: YYYY-MM-DD` ve kaynak URL'leri yazılır. Doğrulanamayan bilgi `UNVERIFIED` etiketiyle bırakılır, uydurulmaz.
+7. **İnsan onayı gerektiren dış eylemler.** Mağazaya gönderim, TestFlight/Play yüklemesi, fiyat değiştirme, ödeme/SDK hesabı açma, gerçek kullanıcıya mesaj gönderme, push/deploy, ücretli servis kullanma gibi geri alınması zor veya maliyetli adımları **kullanıcının açık onayı olmadan yapma**. Hazırlığı %100 tamamla, adımı `BLOCKED_EXTERNAL` olarak işaretle ve kullanıcıya tam olarak ne yapacağını yaz.
+8. **Etik tasarım.** Alışkanlık mekanikleri kullanıcının çıkarına hizmet eder: karanlık desen, sahte aciliyet, gizli abonelik koşulları, çocuklara baskı mekaniği, manipülatif kayıp korkusu yasak (`references/02` etik korumalar).
+
+## 2. Yollar ve alt ajanlar
+
+**SKILL_DIR:** Bu skill yüklendiğinde verilen "Base directory" yoludur (ör. `~/.claude/skills/elephants-brain`). Bütün komutlarda ve alt ajan istemlerinde **mutlak yol** kullan; `.claude/skills/...` gibi göreli yol varsayma.
+
+**WORK_DIR:** Kullanıcı projesinin kökünde `.elephants-brain/` (state.json, artifacts/, audits/, evidence/).
+
+```bash
+EB="python3 <SKILL_DIR>/scripts/verify_gate.py --dir <PROJE_KÖKÜ>/.elephants-brain"
+```
+
+**Alt ajan çözümleme** (her delegasyonda bu sırayla dene):
+
+| Rol | Kayıtlı ad (kullanıcı düzeyi) | Eklenti olarak kurulduysa | Fazlar |
+| --- | --- | --- | --- |
+| Keşif ve ekonomi | `eb-discovery-economist` | `elephants-brain:eb-discovery-economist` | 1, 2 |
+| Mekanik ve tasarım | `eb-mechanics-designer` | `elephants-brain:eb-mechanics-designer` | 3, 4 |
+| Mimari ve güvenlik | `eb-mobile-architect` | `elephants-brain:eb-mobile-architect` | 5 |
+| QA, yayın ve büyüme | `eb-qa-release-growth` | `elephants-brain:eb-qa-release-growth` | 6, 7, 8 |
+| Bağımsız denetçi | `eb-independent-auditor` | `elephants-brain:eb-independent-auditor` | Her kapı |
+
+Hiçbiri kayıtlı değilse (ör. başka bir ajan aracıyla kurulduysa): `<SKILL_DIR>/agents/<rol>.md` dosyasını oku, ön bilgi (frontmatter) dışındaki gövdeyi istemin başına koyup genel amaçlı bir alt ajana ver. Denetçi rolünde bu durumda alt ajana açıkça "hiçbir dosyayı düzenleme/yazma" de. Alt ajan desteği hiç yoksa rolleri sırayla kendin uygula ama üretim ve denetimi ayrı turlarda yap, denetimde üretim notlarını değil yalnızca dosyaları oku.
+
+**Her delegasyon istemi şunları içermeli:** `SKILL_DIR`, `WORK_DIR`, proje kökü mutlak yolları; hedef faz ve rubrik kimlikleri; okunacak referans dosyası; bağlam (`state.json` → `context`); önceki denetimin açık eksik listesi (varsa). Alt ajanlar `state.json`'u **değiştirmez**; yalnızca orkestratör (sen) değiştirir.
+
+## 3. Faz 0 — Başlangıç
+
+1. `<PROJE_KÖKÜ>/.elephants-brain/state.json` varsa: `$EB status` çalıştır ve **kaldığın yerden devam et** (VERIFIED_PASS olmayan ilk faz veya açık eksik listesi). Tamamlanmış işi tekrarlama.
+2. Yoksa isteği analiz et ve modu seç:
+   - `full_v1`: yeni uygulama, Faz 1→2→3→4→Gate A→5→6→7→8.
+   - `audit_existing`: mevcut uygulama/kod tabanı. Önce kod ve belgeleri tara, her faz için mevcut durumu artefakta yaz, eksikleri tamamla.
+   - `targeted`: yalnızca istenen fazlar. Ön koşul fazlarının yokluğunu `context.assumptions` içine yaz.
+   - `dual_track`: yayın sonrası; keşif (1–4) ve teslimat (5–8) hatları paralel, canlı veri Faz 1'e geri beslenir.
+3. Bağlamı topla: platformlar, hedef bölgeler, hedef kitlede çocuk olasılığı, kodun kapsamda olup olmadığı, mevcut teknoloji, bütçe/ekip kısıtları. Kullanıcının verdiğini tekrar sorma. Eksikleri makul varsayımla doldur ve `ASSUMED` olarak kaydet. Yalnızca yüksek riskli (hukuki, maliyetli, geri alınamaz) belirsizliklerde soru sor ve soruları tek seferde grupla.
+4. Başlat:
+
+```bash
+$EB init --project "<ad>" --mode full_v1 --phases 1-8 --platforms ios,android --regions TR,EU [--children] [--code]
+```
+
+## 4. Faz haritası
+
+Her fazda **yalnızca** ilgili referans dosyasını yükle. Rubrik kimlikleri ve artefakt biçimi `references/05-state-schema-and-gates.md` içindedir.
+
+| Faz | Rol | Referans | Artefakt (`artifacts/`) |
+| --- | --- | --- | --- |
+| 1 Keşif ve MVP | eb-discovery-economist | [01](references/01-discovery-and-economics.md) | `01-discovery-mvp.md` |
+| 2 Ekonomi ve fiyatlandırma ⏱ | eb-discovery-economist | [01](references/01-discovery-and-economics.md) | `02-economics-pricing.md` |
+| 3 Mekanik ve tutunma | eb-mechanics-designer | [02](references/02-mechanics-design-and-content.md) | `03-mechanics-retention.md` |
+| 4 Tasarım, erişilebilirlik, içerik | eb-mechanics-designer | [02](references/02-mechanics-design-and-content.md) | `04-design-a11y-content.md` |
+| **Gate A** (kodlama öncesi) | eb-independent-auditor | [05](references/05-state-schema-and-gates.md) | `audits/gate-a.md` |
+| 5 Mimari, güvenlik, hukuk ⏱ | eb-mobile-architect | [03](references/03-architecture-security-and-legal.md) | `05-architecture-security-legal.md` (+ kod, `evidence/phase-5.md`) |
+| 6 QA ve mağaza ön denetimi ⏱ | eb-qa-release-growth | [04](references/04-qa-release-aso-and-liveops.md) | `06-qa-vitals-store-audit.md` (+ `evidence/phase-6.md`) |
+| 7 Beta, yayın, ASO ⏱ | eb-qa-release-growth | [04](references/04-qa-release-aso-and-liveops.md) | `07-release-beta-aso.md` |
+| 8 LiveOps ve ölçek | eb-qa-release-growth | [04](references/04-qa-release-aso-and-liveops.md) | `08-liveops-scale.md` |
+| **Final** çapraz denetim | eb-independent-auditor | [05](references/05-state-schema-and-gates.md) | `audits/final.md` |
+
+Kitap, makale ve rapor kütüphanesi: [references/06-library.md](references/06-library.md).
+
+**Paralellik:** Bağımsız işleri tek mesajda birden fazla alt ajan çağrısıyla başlat. Faz 1 bitince Faz 2 ve Faz 3 taslakları paralel ilerleyebilir, ama Faz 3 kapanışı Faz 2'nin ödeme duvarı kararına bağlıdır. Faz 5'te güvenlik/hukuk matrisi ile CI/CD paralel yürüyebilir. Faz 6 testleri sürerken Faz 7 ASO taslağı hazırlanabilir. Kapılar (Gate A, Final) asla paralel atlanmaz.
+
+## 5. Kapalı doğrulama döngüsü (her faz için)
+
+```text
+[1 HAZIRLIK] $EB status → faz referansını ve önceki artefaktları belirle.
+[2 ÜRETİM ]  Uzman alt ajanı çağır → artefakt (+ kod ve evidence/phase-N.md).
+[3 BETİK  ]  $EB check --phase N
+             FAIL → çıktıdaki eksik listesini aynı uzman ajana ver, [2]'ye dön.
+[4 DENETİM]  eb-independent-auditor'ı çağır (faz, rubrik, mutlak yollar).
+             Denetçinin döndürdüğü raporu DEĞİŞTİRMEDEN audits/phase-N.md dosyasına yaz.
+             GENEL KARAR FAIL → zorunlu düzeltme listesini uzman ajana ver, [2]'ye dön.
+[5 KAYIT  ]  $EB mark --phase N
+             PASS → sonraki faza geç.
+             FAIL → eksikler state.json'a yazıldı; [2]'ye dön.
+             BLOCKED (çıkış kodu 2) → §6.
+```
+
+- Denetçi raporu her zaman artefakttan **sonra** yazılmalıdır; artefakt değişirse eski rapor geçersizdir (betik dosya zamanlarını karşılaştırır).
+- Kod kapsamdaysa (`--code`): build, lint ve testleri gerçekten çalıştır. Her komutu `evidence/phase-N.md` içine `$ komut` satırı, kısaltılmış çıktı ve `EXIT_CODE: n` satırıyla yaz. Çalıştıramadığın komutu "geçti" diye yazma: neden çalışmadığını yaz ve gerekiyorsa `BLOCKED_EXTERNAL` kullan.
+
+## 6. Döngü sınırı ve engeller
+
+- **Deneme sınırı:** Bir faz `mark` ile 5 kez başarısız olursa betik onu `BLOCKED_LOOP_LIMIT` yapar. Aynı yöntemi değiştirmeden tekrar etme. 3. başarısızlıktan sonra kök nedeni analiz et (ör. ürün/ekonomi çelişkisi, eksik girdi). 5'te dur ve kullanıcıya kök neden raporu sun.
+- **Kullanıcı kararı (`BLOCKED_DECISION`):** Ör. dürüst varsayımlarla LTV/CAC < 3 çıktı. Rakamları zorlama. 2–3 somut seçenek sun (fiyat/dönem, edinme kanalı, kapsam, projeyi durdurma) ve kullanıcının kararını bekle.
+- **Dış engel (`BLOCKED_EXTERNAL`):** Yalnızca insanın yapabileceği adımlar (geliştirici hesabı kimlik doğrulaması, gerçek cihaz testi, hukuk müşaviri onayı, mağaza gönderimi). Önce o faza ait tüm yazılım ve belge işini bitir, sonra `$EB mark --phase N --blocked "<insanın yapacağı adım>"`.
+- Engel bağımsız işleri durdurmaz: engellenmeyen fazlara devam et.
+
+## 7. Gate A ve final çapraz denetim
+
+**Gate A (Faz 5'ten önce, `full_v1`):** Denetçiyi `GA-1…GA-4` rubriğiyle çağır, raporu `audits/gate-a.md` dosyasına yaz, sonra `$EB mark --gate a` çalıştır. Gate A; ödeme duvarı ↔ ilk değer anı ↔ onboarding tutarlılığını, MVP kapsamı ↔ ekran haritası uyumunu ve etik korumaları doğrular.
+
+**Final (teslimden önce):** Denetçiyi `FC-1…FC-5` rubriğiyle çağır, raporu `audits/final.md` dosyasına yaz, `$EB mark --gate final` çalıştır:
+
+- FC-1 Ekonomi ↔ tasarım ↔ mağaza kuralları (deneme/ödeme duvarı, onboarding, abonelik yönergeleri)
+- FC-2 SDK envanteri ↔ hukuk matrisi ↔ App Privacy / Data Safety beyanları
+- FC-3 Mekanik/animasyon ↔ erişilebilirlik ↔ performans bütçeleri
+- FC-4 Kod ↔ test ↔ yayın kanıtları gerçek ve geçer
+- FC-5 Zaman-duyarlı bilgiler tarihli kaynakla doğrulandı; kalan insan adımları net
+
+Çıkış kodu 0 ise iş tamamdır. 2 ise yalnızca `BLOCKED_EXTERNAL` insan adımları kalmıştır: bunu **kısmi başarı** olarak dürüstçe raporla.
+
+## 8. Teslim
+
+Kullanıcıya şunları kısa ve net sun:
+
+1. Genel durum: COMPLETED, PARTIALLY COMPLETED (insan adımları kaldı) veya BLOCKED; `$EB status` çıktısı.
+2. Fazlara göre en önemli kararlar: MVP kapsamı, fiyat/ödeme duvarı, LTV/CAC (varsayımlarıyla), teknoloji yığını, güvenlik profili, yayın planı.
+3. Üretilen dosyaların yolları: artefaktlar, denetim raporları, kanıtlar, kod.
+4. `ASSUMED` ve `UNVERIFIED` olarak kalan kritik varsayımlar ve bunların nasıl doğrulanacağı (ör. gerçek Mom Test görüşmeleri).
+5. Kullanıcının yapması gereken insan adımları, sırayla.
+
+Teslimden önce `$EB check --gate final --with-audit` çıkış kodu 0 veya 2 değilse "tamamlandı" deme.
+
+## 9. Devam etme
+
+Kullanıcı "devam", "kaldığın yerden" veya `/elephants-brain devam` derse: `$EB status` çalıştır, açık eksik listesini oku ve §5 döngüsüne ilk uygulanabilir adımdan gir.

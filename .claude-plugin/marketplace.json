@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "elephants-brain-marketplace",
+  "description": "elephants-brain: çok ajanlı mobil uygulama yaşam döngüsü eklentisi için pazaryeri.",
+  "owner": {
+    "name": "Ali Emre Büyükkol",
+    "url": "https://github.com/aliemrebuyukkol"
+  },
+  "plugins": [
+    {
+      "name": "elephants-brain",
+      "source": "./",
+      "description": "8 kapılı, çok ajanlı ve kendini yeniden doğrulayan mobil uygulama yaşam döngüsü skill'i ve 5 uzman alt ajan.",
+      "version": "2.0.0"
+    }
+  ]
+}

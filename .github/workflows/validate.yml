@@ -1,0 +1,35 @@
+name: Validate elephants-brain
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile verifier
+        run: python -m py_compile scripts/verify_gate.py
+      - name: Validate JSON manifests
+        run: |
+          python -m json.tool .claude-plugin/plugin.json > /dev/null
+          python -m json.tool .claude-plugin/marketplace.json > /dev/null
+      - name: Unit tests (verifier, rubric sync, package consistency)
+        run: python -m unittest discover -s tests -v
+      - name: Smoke test CLI
+        run: |
+          python scripts/verify_gate.py --help > /dev/null
+          tmp=$(mktemp -d)
+          python scripts/verify_gate.py --dir "$tmp/.elephants-brain" init --project ci --mode targeted --phases 1
+          python scripts/verify_gate.py --dir "$tmp/.elephants-brain" status
