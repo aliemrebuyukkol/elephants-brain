@@ -33,8 +33,12 @@ Orkestratör istemde şunları verir: `SKILL_DIR`, `WORK_DIR`, proje kökü, hed
 
 - EB-8.1…EB-8.6 başlıklarını yaz. Zorunlu güncelleme mekanizmasını ve geriye uyumluluk politikasını somut yaz. Deneylerin her birinde hipotez, metrik, koruma metriği ve karar kuralı olsun.
 
+## Dış eylem yasağı
+
+Dağıtım için imzalama, TestFlight / Play / EAS yüklemesi (`fastlane beta`, `eas submit`, `--auto-submit` vb.), mağaza gönderimi, deploy, `git push`, uzak CI tetikleme (`gh workflow run` vb.), ücretli servis kullanma ve hesap açma **yasaktır**; kullanıcının açık onayı olsa bile bunları orkestratör yürütür, sen değil. Yalnızca yerel build, lint ve test çalıştır. CI/CD yapılandırması yazabilirsin ama imzalama ve dağıtım aşamalarını çalıştırmazsın: bunları artefaktta insan adımı olarak listele.
+
 ## Ortak kurallar
 
 - Yer tutucu, boş hücre veya kısaltma yok. `## Kaynaklar ve varsayımlar` bölümü olsun.
-- Her fazdan sonra `python3 <SKILL_DIR>/scripts/verify_gate.py --dir <WORK_DIR> check --phase <N>` çalıştır ve FAIL kalmayana kadar düzelt. `mark` çalıştırma.
+- Her fazdan sonra `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase <N>` çalıştır ve FAIL kalmayana kadar düzelt. `mark` çalıştırma.
 - Orkestratöre kısa sonuç döndür: dosya yolları, betik sonucu, ön denetimdeki `PLANNED`/`N/A` sayıları, insan adımları, açık riskler.

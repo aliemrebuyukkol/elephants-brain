@@ -53,7 +53,7 @@
 
 ## 6. Faz 4: Erişilebilirlik (WCAG 2.2, EAA) ✔
 
-- **Yasal çerçeve:** Avrupa Erişilebilirlik Yasası (Direktif 2019/882) 28 Haziran 2025'ten itibaren uygulanıyor; mobil uygulamalar ve e-ticaret dahil. Geçiş hükümleri 2030'a kadar sürer. Diğer pazarlarda yerel yükümlülükleri kontrol et ⏱.
+- **Yasal çerçeve:** Avrupa Erişilebilirlik Yasası (Direktif 2019/882) 28 Haziran 2025'ten itibaren uygulanıyor. Kapsam ürün türüne değil hizmete bağlıdır: md. 2(2) listesindeki hizmetler (e-ticaret, tüketici bankacılığı, e-kitap, yolcu taşımacılığı, elektronik iletişim vb.) mobil uygulama üzerinden sunuluyorsa uygulama da kapsamdadır. Hizmet sunan mikro işletmeler (10 kişiden az çalışan ve yıllık ciro ≤ 2 milyon €) muaftır (md. 4(5)). Geçiş hükümleri 2030'a kadar sürer. EAA kapsam dışı olsa bile WCAG 2.2 AA bu skill'in kalite hedefidir. Diğer pazarlarda yerel yükümlülükleri kontrol et ⏱.
 - **Mobilde kritik WCAG 2.2 kriterleri:**
 
 | Kriter | Seviye | Mobil uygulama |
@@ -64,7 +64,7 @@
 | 2.5.7 Sürükleme Hareketleri | AA | Her sürükleme veya kaydırma eylemi için tek dokunuşla yapılabilen alternatif. |
 | 3.3.8 Erişilebilir Kimlik Doğrulama (Asgari) | AA | Bilişsel teste dayanmayan giriş: biyometri, şifre yöneticisi/otomatik doldurma, yapıştırmaya izin, SMS OTP otomatik doldurma. |
 | 3.3.7 Gereksiz Giriş | A | Daha önce girilen bilgi tekrar istenmez veya otomatik doldurulur. |
-| 3.2.6 Tutarlı Yardım | A | Yardım ve destek her ekranda aynı yerdedir. |
+| 3.2.6 Tutarlı Yardım | A | Birden fazla ekranda tekrar eden bir yardım mekanizması (iletişim, SSS, sohbet) varsa, her ekranda aynı göreli sırada sunulur. Her ekranda yardım olması zorunlu değildir. |
 
 - Ayrıca temel kriterler: metin kontrastı 4,5:1 (büyük metin 3:1), ekran okuyucu etiketleri (VoiceOver/TalkBack), Dynamic Type ve yazı ölçeklemede kırılmama, Hareketi Azalt'a uyum.
 

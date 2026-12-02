@@ -73,8 +73,8 @@ Matris (EB-5.6) yalnızca `context.target_regions` ve kitle için geçerli yasal
 
 - GDPR: hukuki dayanak, veri işleme kayıtları, DPIA (yüksek riskte), veri sahibi hakları, AB dışına aktarım mekanizmaları.
 - Çocuk rızası yaşı üye devlete göre 13–16 arasında değişir.
-- DSA: reşit olmayanlara profillemeye dayalı reklam yasağı ve karanlık desen yasağı.
-- EAA erişilebilirlik yükümlülükleri için bkz. Referans 02.
+- DSA: reşit olmayanlara profillemeye dayalı reklam yasağı (md. 28) ve karanlık desen yasağı (md. 25) **çevrimiçi platformlara** (kullanıcı içeriğini barındırıp kamuya yayan hizmetler) uygulanır; mikro ve küçük işletmeler bu bölümün yükümlülüklerinden muaftır (md. 19). Uygulamanın platform olup olmadığını ve işletme ölçeğini gerekçeyle yaz; kapsam dışıysa matrise "uygulanmaz (gerekçe)" yaz. Karanlık desen yasağı uygulanmasa bile etik korumalar (Referans 02) yine zorunludur.
+- EAA yalnızca direktifin md. 2(2) listesindeki hizmetleri kapsar (e-ticaret, tüketici bankacılığı, e-kitap, yolcu taşımacılığı, elektronik iletişim vb.); hizmet sunan mikro işletmeler (10 kişiden az çalışan ve yıllık ciro ≤ 2 milyon €) muaftır (md. 4(5)). Ayrıntı için bkz. Referans 02.
 
 **ABD — COPPA (FTC, değiştirilmiş kural)** ✔: 23 Haziran 2025'te yürürlüğe girdi, tam uyum tarihi 22 Nisan 2026.
 
@@ -90,9 +90,9 @@ Matris (EB-5.6) yalnızca `context.target_regions` ve kitle için geçerli yasal
 
 ## 7. CI/CD, imzalama ve dal stratejisi
 
-- **7 aşama:** tetikleme → platform ortamı (iOS için sabit Xcode sürümlü macOS; Android için Linux + SDK) → derleme (IPA/AAB) → hızlı başarısız olan testler (lint/derleme → birim → paralel UI) → CI kasasında imzalama → dağıtım (TestFlight, Play iç test) → izleme.
-- **Dal stratejisi:** Trunk-based development. Ana dala sık birleştirme yapılır, kırık build en yüksek önceliktir, yarım işler özellik bayrağı arkasında tutulur (mağaza kurallarıyla uyumlu; bkz. Referans 04, Apple 2.5.19).
+- **7 aşama:** tetikleme → platform ortamı (iOS için sabit Xcode sürümlü macOS; Android için Linux + SDK) → derleme (IPA/AAB) → hızlı başarısız olan testler (lint/derleme → birim → paralel UI) → CI kasasında imzalama → dağıtım (TestFlight, Play iç test) → izleme. İmzalama ve dağıtım aşamaları kullanıcının açık onayı olmadan çalıştırılmaz (SKILL kural 7).
+- **Dal stratejisi:** Trunk-based development. Ana dala sık birleştirme yapılır, kırık build en yüksek önceliktir, yarım işler yalnızca geliştirme ve dahili build'lerde derleme zamanı bayrağı arkasında tutulur. Mağaza incelemesine giden veya yayınlanan build uykuda, gizli ya da incelenmemiş özellik içermez (Apple 2.5.19, bkz. Referans 04 A05). Uzaktan bayraklar yalnızca incelenmiş ve inceleme notlarında açıklanmış işlevi kapatmak veya kademeli açmak için kullanılır.
 - **Sırlar:** Sertifikalar, keystore ve API anahtarları yalnızca CI gizli kasasında tutulur, depoya girmez.
 - **Hız:** Gradle/SPM/CocoaPods önbelleği, iOS ve Android paralel koşum, derleme süresi bütçesi.
 - **Araç örnekleri** ⚠: Fastlane, Xcode Cloud, GitHub Actions, Bitrise, Codemagic (Flutter), EAS Build/Workflows (Expo/RN). Seçimi ekip ve bütçeye göre gerekçelendir.
-- Kod kapsamdaysa üretilen yapılandırma gerçekten çalıştırılır ve `evidence/phase-5.md` içine kaydedilir.
+- Kod kapsamdaysa üretilen yapılandırmanın **yerel build, lint ve test aşamaları** gerçekten çalıştırılır ve `evidence/phase-5.md` içine kaydedilir. İmzalama, yükleme, dağıtım ve uzak CI tetikleme insan adımıdır.

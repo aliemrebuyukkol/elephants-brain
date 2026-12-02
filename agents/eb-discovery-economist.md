@@ -35,5 +35,5 @@ Orkestratör istemde şunları verir: `SKILL_DIR`, `WORK_DIR` (proje kökündeki
 
 - TODO/TBD, yer tutucu, boş tablo hücresi veya "örnek olarak ilk ikisi" gibi kısaltma bırakma. Her bölüm gerçek ve projeye özgü olsun.
 - Artefaktın sonunda `## Kaynaklar ve varsayımlar` bölümü olsun.
-- Bitirince `python3 <SKILL_DIR>/scripts/verify_gate.py --dir <WORK_DIR> check --phase <N>` çalıştır. FAIL varsa düzelt ve tekrar çalıştır. `mark` komutunu **çalıştırma**: o, bağımsız denetimden sonra orkestratörün işidir.
+- Bitirince `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase <N>` çalıştır. FAIL varsa düzelt ve tekrar çalıştır. `mark` komutunu **çalıştırma**: o, bağımsız denetimden sonra orkestratörün işidir.
 - Orkestratöre kısa bir sonuç döndür: yazılan dosya yolları, betik sonucu, temel kararlar (ödeme duvarı, fiyat, LTV/CAC), açık riskler ve `ASSUMED` varsayımlar.

@@ -61,14 +61,16 @@ tests/                           doğrulayıcı ve paket tutarlılığı testler
 - Eksik veya yüzeysel rubrik bölümleri, izin verilmeyen `N/A`, kısa gerekçeli `N/A`.
 - TODO/TBD/Lorem ipsum ve benzeri yer tutucular, boş tablo hücreleri.
 - Bölümler arasında kopyalanmış paragraflar (aynı jenerik metni her bölüme yapıştırmak).
-- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır) veya varsayımsal ("kullanır mısın?") soru.
-- `eb-economics` bloğu: LTV, CAC ve LTV/CAC yeniden hesaplanır. Abartılmış LTV veya 3'ün altındaki oran "VIABLE" olarak geçemez. Dürüst bir `NOT_VIABLE` sonucu kullanıcı kararına (çıkış kodu 2) gider.
+- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır; tablo içindeki sorular da sayılır) veya varsayımsal/gelecek sorusu ("kullanır mısınız?", "öder misiniz?", "alır mıydınız?", "ne kadar öderdiniz?", "kullanacak mısın?"). Desen kapsamlıdır ama her biçimi yakalayamaz; kalanı denetçi değerlendirir.
+- `eb-economics` bloğu: LTV, CAC ve LTV/CAC yeniden hesaplanır ve VIABLE eşiği betiğin **kendi** hesabına uygulanır (±%5 tutarlılık toleransı eşiği aşmak için yığılamaz). Abonelik modelinde LTV hesabı atlanamaz; organik modelde de kötümser senaryo istenir. Dürüst bir `NOT_VIABLE` sonucu kullanıcı kararına (çıkış kodu 2) gider.
 - `eb-aso` bloğu: karakter sınırları ve iOS anahtar kelime alanının **bayt** sınırı (Türkçe karakterler 2 bayt sayılır), boşluk ve tekrar kontrolü.
-- 30'dan az maddeli veya `FAIL` içeren mağaza ön denetimi.
+- 30'dan az farklı maddeli veya `FAIL` içeren mağaza ön denetimi (`**FAIL**`, `FAIL ❌` ve kapanış çizgisiz satırlar dahil).
 - Zaman-duyarlı fazlarda eksik veya 180 günden eski `Doğrulama tarihi`.
-- Kod kapsamdaysa `evidence/phase-N.md` içinde komut ve `EXIT_CODE` kanıtı.
-- Artefakttan eski, FAIL içeren veya rubrik maddesini atlayan denetim raporu.
-- `full_v1` modunda Gate A'dan önce Faz 5'e geçiş.
+- Kod kapsamdaysa `evidence/phase-N.md` içinde her komutun kendi `EXIT_CODE` satırıyla sırayla eşleşmesi.
+- Artefakttan eski, FAIL içeren, rubrik maddesini atlayan veya birden fazla maddeyi tek satıra toplayan denetim raporu.
+- `full_v1` modunda Gate A'dan önce Faz 5–8'e geçiş.
+- Kapılarda: `mark` sonrası değişmiş artefakt (sha256 parmak izi), eskimiş faz denetimi veya elle yazılmış `VERIFIED_PASS`.
+- Yazılım ve belge işi bitmeden `--blocked` ile kapatılmaya çalışılan faz; döngü sınırına takılmış fazın "insan adımı" diye yeniden etiketlenmesi.
 
 ## Geliştirme
 
@@ -82,5 +84,6 @@ claude plugin validate . --strict
 - Ajan gerçek kullanıcıyla görüşemez, mağazaya gönderim yapmaz ve hukuki onay veremez. Bu adımlar `BLOCKED_EXTERNAL` olarak raporlanır.
 - `references/` içindeki mağaza ücretleri, son tarihler ve yönerge numaraları 2026-12-03 tarihli bir anlık görüntüdür. Skill bunları her çalıştırmada resmi kaynaktan yeniden doğrulatır.
 - Doğrulayıcı kaliteyi değil yapıyı ve tutarlılığı ölçer. Kaliteyi bağımsız denetçi değerlendirir. Duman testinde betiğin geçirdiği jenerik bir Faz 1 artefaktını denetçi 7 maddenin 7'sinden FAIL verdi; bu bulgudan sonra kopya içerik denetimi betiğe eklendi.
+- `state.json` ve denetim raporları düz dosyadır. Parmak izi elle düzenlemeyi ve sonradan değişikliği yakalar, ama dosyalara yazma yetkisi olan kötü niyetli bir ajana karşı kriptografik bir güvence değildir.
 
 Lisans: MIT

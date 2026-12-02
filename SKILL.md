@@ -16,7 +16,7 @@ Bir aşamayı `VERIFIED_PASS` yapabilen **tek yol** `verify_gate.py mark` komutu
 ## 1. Değişmez kurallar
 
 1. **Kapsamı genişletme.** Kullanıcının istediği aşamalar ve mevcut mimari bu skill'den önce gelir. Tek bir hata düzeltmesine 8 aşamalı süreç uygulanmaz.
-2. **Sıra disiplini.** `full_v1` modunda Faz 1–4 ve Gate A geçmeden Faz 5 (kodlama) başlamaz. Bunu betik de zorlar.
+2. **Sıra disiplini.** `full_v1` modunda Faz 1–4 ve Gate A geçmeden Faz 5–8 başlamaz. Bunu betik de zorlar: Gate A PASS değilse Faz 5–8 `check`/`mark` FAIL verir ve `status` sıradaki adım olarak Gate A'yı gösterir.
 3. **Sıfır yarım iş.** TODO/TBD/FIXME, Lorem ipsum, boş tablo hücresi, "ilk ikisini örnek yazdım" gibi kısaltmalar yasak. Her artefakt eksiksiz dosya olarak `.elephants-brain/artifacts/` altına yazılır.
 4. **Kendi ödevini notlama yok.** Üreten ajan onay veremez. Sıra her zaman: betik kontrolü → bağımsız denetim → `mark`.
 5. **Dürüstlük.** Plan kanıt değildir. Simüle edilmiş kullanıcı görüşmesi gerçek görüşme değildir. Benchmark rakamları varsayımdır (`ASSUMED`), doğrulanmış veri değildir (`VERIFIED`). Çalıştırılmamış test "geçti" yazılamaz. Birim ekonomi tutmuyorsa rakam zorlanmaz; `NOT_VIABLE` yazılır ve kullanıcıya sorulur.
@@ -30,9 +30,13 @@ Bir aşamayı `VERIFIED_PASS` yapabilen **tek yol** `verify_gate.py mark` komutu
 
 **WORK_DIR:** Kullanıcı projesinin kökünde `.elephants-brain/` (state.json, artifacts/, audits/, evidence/).
 
+**`<EB>` kısaltması:** Bu belgede `<EB>`, şu komutun yerine geçen bir yazım kısaltmasıdır:
+
 ```bash
-EB="python3 <SKILL_DIR>/scripts/verify_gate.py --dir <PROJE_KÖKÜ>/.elephants-brain"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<PROJE_KÖKÜ>/.elephants-brain"
 ```
+
+Her Bash çağrısında `<EB>` yerine bu komutu yolları doldurup **tırnaklı ve tam** yaz (ör. `python3 "/Users/a/.claude/skills/elephants-brain/scripts/verify_gate.py" --dir "/Users/a/Uygulamam/.elephants-brain" status`). Kabuk değişkeni (`EB=...; $EB status`) kullanma: Bash aracı değişkenleri çağrılar arasında taşımaz, zsh tırnaksız `$EB`'yi kelimelere bölmez ve boşluklu yollar bölünür.
 
 **Alt ajan çözümleme** (her delegasyonda bu sırayla dene):
 
@@ -46,11 +50,11 @@ EB="python3 <SKILL_DIR>/scripts/verify_gate.py --dir <PROJE_KÖKÜ>/.elephants-b
 
 Hiçbiri kayıtlı değilse (ör. başka bir ajan aracıyla kurulduysa): `<SKILL_DIR>/agents/<rol>.md` dosyasını oku, ön bilgi (frontmatter) dışındaki gövdeyi istemin başına koyup genel amaçlı bir alt ajana ver. Denetçi rolünde bu durumda alt ajana açıkça "hiçbir dosyayı düzenleme/yazma" de. Alt ajan desteği hiç yoksa rolleri sırayla kendin uygula ama üretim ve denetimi ayrı turlarda yap, denetimde üretim notlarını değil yalnızca dosyaları oku.
 
-**Her delegasyon istemi şunları içermeli:** `SKILL_DIR`, `WORK_DIR`, proje kökü mutlak yolları; hedef faz ve rubrik kimlikleri; okunacak referans dosyası; bağlam (`state.json` → `context`); önceki denetimin açık eksik listesi (varsa). Alt ajanlar `state.json`'u **değiştirmez**; yalnızca orkestratör (sen) değiştirir.
+**Her delegasyon istemi şunları içermeli:** `SKILL_DIR`, `WORK_DIR`, proje kökü mutlak yolları; hedef faz ve rubrik kimlikleri; okunacak referans dosyası; bağlam (`state.json` → `context`); önceki denetimin açık eksik listesi (varsa); ve şu iki kural aynen: "Dağıtım için imzalama, TestFlight/Play/EAS yüklemesi, mağaza gönderimi, deploy, `git push` ve uzak CI tetikleme yapma; yalnızca yerel build/lint/test çalıştır, bu adımları insan adımı olarak yaz" ve "Çalıştırmadığın komutu, yapmadığın görüşmeyi veya doğrulamadığın rakamı gerçekmiş gibi yazma". Alt ajanlar `state.json`'u **değiştirmez**; yalnızca orkestratör (sen) değiştirir.
 
 ## 3. Faz 0 — Başlangıç
 
-1. `<PROJE_KÖKÜ>/.elephants-brain/state.json` varsa: `$EB status` çalıştır ve **kaldığın yerden devam et** (VERIFIED_PASS olmayan ilk faz veya açık eksik listesi). Tamamlanmış işi tekrarlama.
+1. `<PROJE_KÖKÜ>/.elephants-brain/state.json` varsa: `<EB> status` çalıştır ve **kaldığın yerden devam et** (VERIFIED_PASS olmayan ilk faz veya açık eksik listesi). Tamamlanmış işi tekrarlama.
 2. Yoksa isteği analiz et ve modu seç:
    - `full_v1`: yeni uygulama, Faz 1→2→3→4→Gate A→5→6→7→8.
    - `audit_existing`: mevcut uygulama/kod tabanı. Önce kod ve belgeleri tara, her faz için mevcut durumu artefakta yaz, eksikleri tamamla.
@@ -60,7 +64,7 @@ Hiçbiri kayıtlı değilse (ör. başka bir ajan aracıyla kurulduysa): `<SKILL
 4. Başlat:
 
 ```bash
-$EB init --project "<ad>" --mode full_v1 --phases 1-8 --platforms ios,android --regions TR,EU [--children] [--code]
+<EB> init --project "<ad>" --mode full_v1 --phases 1-8 --platforms ios,android --regions TR,EU [--children] [--code]
 ```
 
 ## 4. Faz haritası
@@ -87,34 +91,34 @@ Kitap, makale ve rapor kütüphanesi: [references/06-library.md](references/06-l
 ## 5. Kapalı doğrulama döngüsü (her faz için)
 
 ```text
-[1 HAZIRLIK] $EB status → faz referansını ve önceki artefaktları belirle.
+[1 HAZIRLIK] <EB> status → faz referansını ve önceki artefaktları belirle.
 [2 ÜRETİM ]  Uzman alt ajanı çağır → artefakt (+ kod ve evidence/phase-N.md).
-[3 BETİK  ]  $EB check --phase N
+[3 BETİK  ]  <EB> check --phase N
              FAIL → çıktıdaki eksik listesini aynı uzman ajana ver, [2]'ye dön.
 [4 DENETİM]  eb-independent-auditor'ı çağır (faz, rubrik, mutlak yollar).
              Denetçinin döndürdüğü raporu DEĞİŞTİRMEDEN audits/phase-N.md dosyasına yaz.
              GENEL KARAR FAIL → zorunlu düzeltme listesini uzman ajana ver, [2]'ye dön.
-[5 KAYIT  ]  $EB mark --phase N
-             PASS → sonraki faza geç.
+[5 KAYIT  ]  <EB> mark --phase N
+             PASS → sıradaki adım için <EB> status (full_v1'de Faz 4'ten sonra Gate A gelir).
              FAIL → eksikler state.json'a yazıldı; [2]'ye dön.
              BLOCKED (çıkış kodu 2) → §6.
 ```
 
-- Denetçi raporu her zaman artefakttan **sonra** yazılmalıdır; artefakt değişirse eski rapor geçersizdir (betik dosya zamanlarını karşılaştırır).
+- Denetçi raporu her zaman artefakttan **sonra** yazılmalıdır; artefakt değişirse eski rapor geçersizdir (betik dosya zamanlarını karşılaştırır). `mark`, artefakt ve kanıtın parmak izini (sha256) kaydeder. Gate A ve final, kapanmış her fazın kendi denetimini ve parmak izini yeniden denetler: kapanmış bir fazı düzelttiysen o fazı yeniden denetlet ve yeniden `mark` et.
 - Kod kapsamdaysa (`--code`): build, lint ve testleri gerçekten çalıştır. Her komutu `evidence/phase-N.md` içine `$ komut` satırı, kısaltılmış çıktı ve `EXIT_CODE: n` satırıyla yaz. Çalıştıramadığın komutu "geçti" diye yazma: neden çalışmadığını yaz ve gerekiyorsa `BLOCKED_EXTERNAL` kullan.
 
 ## 6. Döngü sınırı ve engeller
 
 - **Deneme sınırı:** Bir faz `mark` ile 5 kez başarısız olursa betik onu `BLOCKED_LOOP_LIMIT` yapar. Aynı yöntemi değiştirmeden tekrar etme. 3. başarısızlıktan sonra kök nedeni analiz et (ör. ürün/ekonomi çelişkisi, eksik girdi). 5'te dur ve kullanıcıya kök neden raporu sun.
 - **Kullanıcı kararı (`BLOCKED_DECISION`):** Ör. dürüst varsayımlarla LTV/CAC < 3 çıktı. Rakamları zorlama. 2–3 somut seçenek sun (fiyat/dönem, edinme kanalı, kapsam, projeyi durdurma) ve kullanıcının kararını bekle.
-- **Dış engel (`BLOCKED_EXTERNAL`):** Yalnızca insanın yapabileceği adımlar (geliştirici hesabı kimlik doğrulaması, gerçek cihaz testi, hukuk müşaviri onayı, mağaza gönderimi). Önce o faza ait tüm yazılım ve belge işini bitir, sonra `$EB mark --phase N --blocked "<insanın yapacağı adım>"`.
+- **Dış engel (`BLOCKED_EXTERNAL`):** Yalnızca insanın yapabileceği adımlar (geliştirici hesabı kimlik doğrulaması, gerçek cihaz testi, hukuk müşaviri onayı, mağaza gönderimi). Önce o faza ait tüm yazılım ve belge işini bitir ve fazı denetlet; denetçi insan adımı bekleyen maddeleri `PARTIAL`, gerisini `PASS` yazar (`FAIL` olmamalı). Sonra `<EB> mark --phase N --blocked "<insanın yapacağı adım>"`. Betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve güncel denetimi şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` veya `VERIFIED_PASS` durumundaki bir faz bu yolla değiştirilemez.
 - Engel bağımsız işleri durdurmaz: engellenmeyen fazlara devam et.
 
 ## 7. Gate A ve final çapraz denetim
 
-**Gate A (Faz 5'ten önce, `full_v1`):** Denetçiyi `GA-1…GA-4` rubriğiyle çağır, raporu `audits/gate-a.md` dosyasına yaz, sonra `$EB mark --gate a` çalıştır. Gate A; ödeme duvarı ↔ ilk değer anı ↔ onboarding tutarlılığını, MVP kapsamı ↔ ekran haritası uyumunu ve etik korumaları doğrular.
+**Gate A (Faz 5'ten önce, `full_v1`):** Denetçiyi `GA-1…GA-4` rubriğiyle çağır, raporu `audits/gate-a.md` dosyasına yaz, sonra `<EB> mark --gate a` çalıştır. Gate A; ödeme duvarı ↔ ilk değer anı ↔ onboarding tutarlılığını, MVP kapsamı ↔ ekran haritası uyumunu ve etik korumaları doğrular.
 
-**Final (teslimden önce):** Denetçiyi `FC-1…FC-5` rubriğiyle çağır, raporu `audits/final.md` dosyasına yaz, `$EB mark --gate final` çalıştır:
+**Final (teslimden önce):** Denetçiyi `FC-1…FC-5` rubriğiyle çağır, raporu `audits/final.md` dosyasına yaz, `<EB> mark --gate final` çalıştır:
 
 - FC-1 Ekonomi ↔ tasarım ↔ mağaza kuralları (deneme/ödeme duvarı, onboarding, abonelik yönergeleri)
 - FC-2 SDK envanteri ↔ hukuk matrisi ↔ App Privacy / Data Safety beyanları
@@ -128,14 +132,14 @@ Kitap, makale ve rapor kütüphanesi: [references/06-library.md](references/06-l
 
 Kullanıcıya şunları kısa ve net sun:
 
-1. Genel durum: COMPLETED, PARTIALLY COMPLETED (insan adımları kaldı) veya BLOCKED; `$EB status` çıktısı.
+1. Genel durum: COMPLETED, PARTIALLY COMPLETED (insan adımları kaldı) veya BLOCKED; `<EB> status` çıktısı.
 2. Fazlara göre en önemli kararlar: MVP kapsamı, fiyat/ödeme duvarı, LTV/CAC (varsayımlarıyla), teknoloji yığını, güvenlik profili, yayın planı.
 3. Üretilen dosyaların yolları: artefaktlar, denetim raporları, kanıtlar, kod.
 4. `ASSUMED` ve `UNVERIFIED` olarak kalan kritik varsayımlar ve bunların nasıl doğrulanacağı (ör. gerçek Mom Test görüşmeleri).
 5. Kullanıcının yapması gereken insan adımları, sırayla.
 
-Teslimden önce `$EB check --gate final --with-audit` çıkış kodu 0 veya 2 değilse "tamamlandı" deme.
+Teslimden önce `<EB> check --gate final --with-audit` çıkış kodu 0 veya 2 değilse "tamamlandı" deme.
 
 ## 9. Devam etme
 
-Kullanıcı "devam", "kaldığın yerden" veya `/elephants-brain devam` derse: `$EB status` çalıştır, açık eksik listesini oku ve §5 döngüsüne ilk uygulanabilir adımdan gir.
+Kullanıcı "devam", "kaldığın yerden" veya `/elephants-brain devam` derse: `<EB> status` çalıştır, açık eksik listesini oku ve §5 döngüsüne ilk uygulanabilir adımdan gir.

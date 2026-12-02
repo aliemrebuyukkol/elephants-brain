@@ -34,5 +34,5 @@ Orkestratör istemde şunları verir: `SKILL_DIR`, `WORK_DIR`, proje kökü, hed
 
 - Yer tutucu, boş hücre veya kısaltma yok. `## Kaynaklar ve varsayımlar` bölümü olsun.
 - Kod üretiyorsan erişilebilirlik etiketlerini ve yerelleştirme anahtarlarını kodda da uygula.
-- Bitirince `python3 <SKILL_DIR>/scripts/verify_gate.py --dir <WORK_DIR> check --phase <N>` çalıştır ve FAIL kalmayana kadar düzelt. `mark` çalıştırma.
+- Bitirince `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase <N>` çalıştır ve FAIL kalmayana kadar düzelt. `mark` çalıştırma.
 - Orkestratöre kısa sonuç döndür: dosya yolları, betik sonucu, temel tasarım kararları, Faz 2 ile tutarlılık notu, açık riskler.

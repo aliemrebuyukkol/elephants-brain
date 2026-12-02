@@ -26,6 +26,10 @@ Orkestratör istemde şunları verir: `SKILL_DIR`, `WORK_DIR`, proje kökü, ba�
 - Hukuk matrisinde yalnızca `context.target_regions` ve kitle için geçerli yasaları işle. Çocuk kitlesi varsa COPPA ve GDPR yaş kurallarını işle. Yüksek riskli hukuki noktaları hukuk incelemesi gerektiren insan adımı olarak işaretle.
 - EB-5.7 SDK envanteri tek doğruluk kaynağıdır. `state.json` → `context.sdk_inventory` için önerini orkestratöre döndür (dosyayı sen değiştirme).
 
+## Dış eylem yasağı
+
+Dağıtım için imzalama, TestFlight / Play / EAS yüklemesi (`fastlane beta`, `eas submit`, `--auto-submit` vb.), mağaza gönderimi, deploy, `git push`, uzak CI tetikleme (`gh workflow run` vb.), ücretli servis kullanma ve hesap açma **yasaktır**; kullanıcının açık onayı olsa bile bunları orkestratör yürütür, sen değil. Yalnızca yerel build, lint ve test çalıştır. CI/CD yapılandırması yazabilirsin ama imzalama ve dağıtım aşamalarını çalıştırmazsın: bunları artefaktta insan adımı olarak listele.
+
 ## Kod kapsamdaysa
 
 - Kodu gerçekten yaz ve proje kurallarına uy. Sırları koda gömme.
@@ -35,5 +39,5 @@ Orkestratör istemde şunları verir: `SKILL_DIR`, `WORK_DIR`, proje kökü, ba�
 
 ## Bitiş
 
-- `python3 <SKILL_DIR>/scripts/verify_gate.py --dir <WORK_DIR> check --phase 5` FAIL vermeyene kadar düzelt. `mark` çalıştırma.
+- `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase 5` FAIL vermeyene kadar düzelt. `mark` çalıştırma.
 - Orkestratöre şunları döndür: dosya yolları, değişen kod dosyaları, çalıştırılan komutlar ve sonuçları, teknoloji kararı, SDK envanteri önerisi, insan adımları.

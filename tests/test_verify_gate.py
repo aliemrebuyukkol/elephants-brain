@@ -105,10 +105,19 @@ def make_artifact(phase, overrides=None, dated=True, sources=True):
     return "\n".join(parts)
 
 
-def audit_text(target, ids, verdict="PASS"):
-    rows = "\n".join(f"| {i} | {verdict} | artefakt §{i}: projeye özgü ve tutarlı |" for i in ids)
+def audit_text(target, ids, verdict="PASS", row_status=None):
+    row_status = row_status or {}
+    rows = "\n".join(f"| {i} | {row_status.get(i, verdict)} | artefakt §{i}: projeye özgü ve tutarlı |" for i in ids)
     return (f"HEDEF: {target}\nGENEL KARAR: {verdict}\nBETİK SONUCU: PASS\n\n"
             f"| Kriter | Durum | Kanıt / Eksik |\n| --- | --- | --- |\n{rows}\n")
+
+
+def raw_economics(**kv):
+    return "```eb-economics\n" + "\n".join(f"{k}: {v}" for k, v in kv.items()) + "\n```\n"
+
+
+SUB_INPUTS = dict(MODEL_TYPE="subscription", PRICE_GROSS="9.99", VAT_RATE="0.20", STORE_FEE_RATE="0.15",
+                  REFUND_RATE="0.04", VARIABLE_COST_PER_PERIOD="0.40", EXPECTED_PAID_PERIODS="14")
 
 
 def run(*argv):
@@ -133,9 +142,9 @@ class Base(unittest.TestCase):
     def write(self, phase, text):
         (self.wd / "artifacts" / vg.PHASES[phase]["file"]).write_text(text, encoding="utf-8")
 
-    def audit(self, target, ids, verdict="PASS", age=0):
+    def audit(self, target, ids, verdict="PASS", age=0, row_status=None):
         p = self.wd / "audits" / f"{target}.md"
-        p.write_text(audit_text(target, ids, verdict), encoding="utf-8")
+        p.write_text(audit_text(target, ids, verdict, row_status), encoding="utf-8")
         if age:
             t = time.time() - age
             os.utime(p, (t, t))
@@ -217,6 +226,51 @@ class TestArtifacts(Base):
         self.assertEqual(code, 1)
         self.assertIn("kopya içerik", out)
 
+    def test_mom_test_counts_table_questions(self):
+        self.init()
+        rows = "\n".join(f"| {i} | {q} | Geçmiş davranış |" for i, q in enumerate(MOM_QUESTIONS, 1))
+        table = "| No | Soru | Amaç |\n| --- | --- | --- |\n" + rows
+        self.write(1, make_artifact(1, {"EB-1.3": FILLER + "\n\n" + table}))
+        self.assertEqual(self.check(1)[0], 0, self.check(1)[1])
+
+    def test_mom_test_catches_formal_and_conditional_forms(self):
+        for q in ("Bu uygulamayı her gün kullanır mısınız?", "Bunun için aylık 5 TL öder misiniz?",
+                  "Premium sürümü satın alır mıydınız?", "Ayda ne kadar öderdiniz?", "Bunu kullanacak mısın?"):
+            self.assertTrue(vg.HYPOTHETICAL_RE.search(q), q)
+        for q in MOM_QUESTIONS + ["Bunu hiç kullandın mı?", "En son ne zaman satın aldın?", "Geçen ay ne kadar ödediniz?"]:
+            self.assertFalse(vg.HYPOTHETICAL_RE.search(q), q)
+
+    def test_bold_na_in_mandatory_section_fails(self):
+        self.init()
+        na = "**N/A:** Rakip analizi bu proje için uygulanamaz çünkü pazar yeni ve doğrudan rakip yok; dolaylı çözümler de yok sayılabilir."
+        self.write(1, make_artifact(1, {"EB-1.4": na}))
+        self.assertIn("N/A olamaz", self.check(1)[1])
+
+    def test_empty_section_cannot_borrow_next_heading(self):
+        self.init()
+        self.write(1, make_artifact(1, {"EB-1.7": ""}))
+        self.assertIn("[EB-1.7] Bölüm yüzeysel", self.check(1)[1])
+
+    def test_localized_text_is_not_a_placeholder(self):
+        self.assertEqual(vg.find_placeholders('es-ES: "Ver todo"; pt-BR: Todo o seu dinheiro; maske 5XX XXX XX XX'), [])
+        self.assertEqual(vg.find_placeholders("TODO: yaz"), ["TODO"])
+
+    def test_table_cells_with_code_and_without_leading_pipe(self):
+        self.assertEqual(vg.find_empty_table_cells("| A | B |\n| --- | --- |\n| Premium | `isPremium || inTrial` |\n"), [])
+        self.assertEqual(vg.find_empty_table_cells("Ekran | Yükleniyor | Boş\n--- | --- | ---\nAna |  | x\n"), [3])
+
+    def test_audit_parsing(self):
+        self.init(mode="targeted", phases="1")
+        self.write(1, make_artifact(1))
+        ids = list(vg.PHASES[1]["sections"])
+        p = self.wd / "audits" / "phase-1.md"
+        rows = "\n".join(f"| **{i}** | **PASS** | kanıt §{i} |" for i in ids)
+        p.write_text(f"**GENEL KARAR**: PASS\n\n| Kriter | Durum | Kanıt |\n| --- | --- | --- |\n{rows}\n", encoding="utf-8")
+        self.assertEqual(self.check(1, "--with-audit")[0], 0, self.check(1, "--with-audit")[1])
+        p.write_text("GENEL KARAR: PASS\n\n| Kriter | Durum | Kanıt |\n| --- | --- | --- |\n| "
+                     + ", ".join(ids) + " | PASS | hepsi tamam |\n", encoding="utf-8")
+        self.assertIn("kendi satırında", self.check(1, "--with-audit")[1])
+
     def test_mom_test_rejects_hypothetical_question(self):
         self.init()
         qs = MOM_QUESTIONS + ["Böyle bir uygulamayı kullanır mısın?"]
@@ -278,11 +332,55 @@ class TestEconomics(Base):
         # The documented example is intentionally NOT_VIABLE: arithmetic must hold, outcome = user decision.
         self.assertEqual(code, 2, out)
 
+    def test_stacked_tolerance_cannot_cross_threshold(self):
+        block = raw_economics(**SUB_INPUTS, CPI="2.1", INSTALL_TO_PAID_CONVERSION="0.064522", NET_LTV="93.89",
+                              CAC="30.95", LTV_CAC_RATIO="3.03", PESSIMISTIC_LTV_CAC_RATIO="1.1",
+                              UNIT_ECONOMICS_VERDICT="VIABLE")
+        code, out = self.econ(block)
+        self.assertEqual(code, 1, out)
+
+    def test_subscription_cannot_skip_recompute(self):
+        kv = dict(SUB_INPUTS)
+        del kv["VAT_RATE"]
+        block = raw_economics(**kv, LTV_METHOD="aylık net gelir x dönem", CPI="2.10", INSTALL_TO_PAID_CONVERSION="0.06",
+                              NET_LTV="250", CAC="35", LTV_CAC_RATIO="7.14", PESSIMISTIC_LTV_CAC_RATIO="2.0",
+                              UNIT_ECONOMICS_VERDICT="VIABLE")
+        code, out = self.econ(block)
+        self.assertEqual(code, 1)
+        self.assertIn("VAT_RATE", out)
+
+    def test_organic_path_is_still_checked(self):
+        block = raw_economics(MODEL_TYPE="one_time", LTV_METHOD="tek seferlik satış", CPI="0",
+                              ORGANIC_ONLY_JUSTIFICATION="topluluk", INSTALL_TO_PAID_CONVERSION="0.05",
+                              NET_LTV="-40", CAC="999", UNIT_ECONOMICS_VERDICT="VIABLE")
+        code, out = self.econ(block)
+        self.assertEqual(code, 1)
+        self.assertIn("pozitif değil", out)
+        self.assertIn("CAC 0 olmalı", out)
+        self.assertIn("PESSIMISTIC_NET_LTV", out)
+        ok = raw_economics(MODEL_TYPE="one_time", LTV_METHOD="tek seferlik satış, iade düşülmüş", CPI="0",
+                           ORGANIC_ONLY_JUSTIFICATION="mevcut 40 bin kişilik bülten", INSTALL_TO_PAID_CONVERSION="0.05",
+                           NET_LTV="4.20", CAC="0", PESSIMISTIC_NET_LTV="2.10", UNIT_ECONOMICS_VERDICT="VIABLE")
+        self.assertEqual(self.econ(ok)[0], 0)
+
+    def test_single_block_only(self):
+        code, out = self.econ(economics_block() + "\n" + economics_block(verdict="NOT_VIABLE"))
+        self.assertIn("Tam olarak bir", out)
+
+    def test_turkish_number_format(self):
+        self.assertEqual(vg._num({"K": "1.357,90"}, "K"), 1357.90)
+        self.assertEqual(vg._num({"K": "1,357.90"}, "K"), 1357.90)
+        self.assertEqual(vg._num({"K": "149,99"}, "K"), 149.99)
+        self.assertEqual(vg._num({"K": "₺ 89,50"}, "K"), 89.50)
+
     def test_stale_or_missing_date_fails(self):
         self.write(2, make_artifact(2, {"date": "2020-01-01"}))
         self.assertIn("günden eski", self.check(2)[1])
         self.write(2, make_artifact(2, dated=False))
         self.assertIn("Doğrulama tarihi", self.check(2)[1])
+        text = make_artifact(2, dated=False).replace("# Faz 2", f"**Doğrulama tarihi:** {TODAY}\n\n# Faz 2", 1)
+        self.write(2, text)
+        self.assertEqual(self.check(2)[0], 0)
 
 
 class TestAso(Base):
@@ -314,6 +412,12 @@ class TestAso(Base):
                                             "PLAY_TITLE: Birikim: Bütçe, Tasarruf ve Harcama Takibi"))
         self.assertIn("PLAY_TITLE", out)
 
+    def test_platform_case_is_normalised(self):
+        st = self.state()
+        st["context"]["platforms"] = ["iOS", "Android"]
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        self.assertIn("IOS_APP_NAME", self.aso("```eb-aso\nLOCALE: tr-TR\n```\n")[1])
+
     def test_required_fields_follow_platforms(self):
         block = "```eb-aso\nLOCALE: tr-TR\nPLAY_TITLE: Birikim\nPLAY_SHORT_DESCRIPTION: Bütçe kur ve biriktir.\n```\n"
         self.assertIn("IOS_APP_NAME", self.aso(block)[1])
@@ -326,6 +430,21 @@ class TestPreauditAndEvidence(Base):
         self.assertIn("en az 30", self.check(6)[1])
         self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + preaudit_rows(39, "FAIL")}))
         self.assertIn("FAIL madde", self.check(6)[1])
+        for bad in ("| X40 | Gizlilik manifesti | FAIL", "| X40 | Gizlilik manifesti | **FAIL** | Manifest eksik |",
+                    "| X40 | Gizlilik manifesti | FAIL ❌ | Manifest eksik |"):
+            self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + preaudit_rows(39) + "\n" + bad}))
+            self.assertIn("FAIL madde", self.check(6)[1], bad)
+        self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + preaudit_rows(35, "**PASS**")}))
+        self.assertEqual(self.check(6)[0], 0)
+
+    def test_evidence_commands_must_pair_with_exit_codes(self):
+        self.init("--code", mode="targeted", phases="5")
+        self.write(5, make_artifact(5))
+        ev = self.wd / "evidence" / "phase-5.md"
+        ev.write_text("$ ./gradlew test\nBUILD FAILED\n$ echo done\nEXIT_CODE: 0\nEXIT_CODE: 0\n", encoding="utf-8")
+        code, out = self.check(5)
+        self.assertEqual(code, 1)
+        self.assertIn("gradlew test", out)
 
     def test_evidence_required_when_code_in_scope(self):
         self.init("--code", mode="targeted", phases="5,6")
@@ -390,9 +509,12 @@ class TestMarkAndGates(Base):
     def test_final_partial_with_external_blocker(self):
         self.init(mode="targeted", phases="6,7")
         self.pass_phase(6)
+        self.write(7, make_artifact(7))
+        self.audit("phase-7", list(vg.PHASES[7]["sections"]), verdict="PARTIAL", row_status={"EB-7.6": "PARTIAL"})
         code, out = run("--dir", str(self.wd), "mark", "--phase", "7", "--blocked",
                         "Play Console kimlik doğrulaması ve mağaza gönderimi kullanıcı tarafından yapılmalı")
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.state()["phases"]["7"]["status"], "BLOCKED_EXTERNAL")
         self.audit("final", vg.GATE_RUBRIC["final"])
         code, out = run("--dir", str(self.wd), "mark", "--gate", "final")
         self.assertEqual(code, 2, out)
@@ -411,6 +533,76 @@ class TestMarkAndGates(Base):
         code, out = run("--dir", str(self.wd), "status")
         self.assertEqual(code, 0)
         self.assertIn("Sıradaki: Faz 1", out)
+
+    def test_blocked_requires_finished_work(self):
+        reason = "Gerçek cihaz testi insan tarafından yapılmalı"
+        self.init(mode="targeted", phases="6,7")
+        code, out = run("--dir", str(self.wd), "mark", "--phase", "6", "--blocked", reason)
+        self.assertEqual(code, 1)
+        self.assertIn("yapılamaz", out)
+        self.write(6, make_artifact(6))
+        code, out = run("--dir", str(self.wd), "mark", "--phase", "6", "--blocked", reason)
+        self.assertIn("denetim raporu yok", out)
+        self.audit("phase-6", list(vg.PHASES[6]["sections"]), verdict="FAIL")
+        self.assertEqual(run("--dir", str(self.wd), "mark", "--phase", "6", "--blocked", reason)[0], 1)
+        self.assertEqual(self.state()["phases"]["6"]["status"], "PENDING")
+
+    def test_blocked_cannot_relabel_loop_limit_or_pass(self):
+        reason = "Gerçek cihaz testi insan tarafından yapılmalı"
+        self.init(mode="targeted", phases="7,8")
+        self.write(7, make_artifact(7, {"EB-7.1": "TODO"}))
+        for _ in range(vg.MAX_ATTEMPTS):
+            run("--dir", str(self.wd), "mark", "--phase", "7")
+        self.assertEqual(self.state()["phases"]["7"]["status"], "BLOCKED_LOOP_LIMIT")
+        self.assertIn("değiştirilemez", run("--dir", str(self.wd), "mark", "--phase", "7", "--blocked", reason)[1])
+        self.pass_phase(8)
+        self.assertIn("değiştirilemez", run("--dir", str(self.wd), "mark", "--phase", "8", "--blocked", reason)[1])
+
+    def test_gate_rechecks_phase_audit_after_edit(self):
+        self.init()
+        for p in (1, 2, 3, 4):
+            self.pass_phase(p)
+        art = self.wd / "artifacts" / vg.PHASES[3]["file"]
+        art.write_text(art.read_text(encoding="utf-8").replace("Etik korumalar", "Etik korumalar (revize)"), encoding="utf-8")
+        t = time.time() + 5
+        os.utime(art, (t, t))
+        p = self.wd / "audits" / "gate-a.md"
+        p.write_text(audit_text("gate-a", vg.GATE_RUBRIC["a"]), encoding="utf-8")
+        os.utime(p, (t + 5, t + 5))
+        code, out = run("--dir", str(self.wd), "mark", "--gate", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("[Faz 3]", out)
+
+    def test_gate_rejects_hand_edited_state(self):
+        self.init()
+        st = self.state()
+        for p in (1, 2, 3, 4):
+            self.write(p, make_artifact(p))
+            st["phases"][str(p)]["status"] = "VERIFIED_PASS"
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        self.audit("gate-a", vg.GATE_RUBRIC["a"])
+        code, out = run("--dir", str(self.wd), "mark", "--gate", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("denetim raporu yok", out)
+        self.assertIn("mark", out)
+
+    def test_full_mode_orders_gate_a_before_later_phases(self):
+        self.init("--code")
+        self.write(6, make_artifact(6))
+        self.assertIn("Gate A PASS olmadan Faz 6", self.check(6)[1])
+        for p in (1, 2, 3, 4):
+            self.pass_phase(p)
+        self.assertIn("Sıradaki: Gate A", run("--dir", str(self.wd), "status")[1])
+
+    def test_init_validates_mode_and_platforms(self):
+        code, out = run("--dir", str(self.wd), "init", "--project", "X", "--mode", "full_v1", "--phases", "5-8")
+        self.assertEqual(code, 1)
+        self.assertIn("targeted", out)
+        code, out = run("--dir", str(self.wd), "init", "--project", "X", "--platforms", "iOS,web")
+        self.assertEqual(code, 1)
+        code, out = run("--dir", str(self.wd), "init", "--project", "X", "--platforms", "iOS,Android")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.state()["context"]["platforms"], ["ios", "android"])
 
     def test_init_refuses_overwrite(self):
         self.init()

@@ -26,7 +26,7 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
 
 ## 2. state.json şeması
 
-`verify_gate.py init` oluşturur. Elle düzenlemen gerekirse yalnızca `context` alanını güncelle; faz durumlarını yalnızca `mark` değiştirir.
+`verify_gate.py init` oluşturur. Elle düzenlemen gerekirse yalnızca `context` alanını güncelle; faz durumlarını yalnızca `mark` değiştirir. `mark`, fazı kapatırken artefakt ve kanıtın sha256 parmak izini kaydeder. Gate A ve final, kapanmış her fazı (artefakt kontrolleri, o fazın kendi denetim raporu ve parmak izi) yeniden denetler; elle yazılmış bir `VERIFIED_PASS` veya `mark` sonrası değişen bir artefakt kapıdan geçmez. `--platforms` yalnızca `ios` ve/veya `android` alır. `full_v1` modunda Faz 5+ hedefleniyorsa Faz 1–4 de hedefte olmalıdır.
 
 ```json
 {
@@ -53,7 +53,8 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
       "artifact": "artifacts/01-discovery-mvp.md",
       "attempts": 0,
       "open_gaps": [],
-      "history": []
+      "history": [],
+      "fingerprint": "sha256 (artefakt + kanıt), mark yazar; kapılar karşılaştırır"
     }
   }
 }
@@ -63,13 +64,14 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
 
 ## 3. Artefakt yazım kuralları
 
-- Her rubrik maddesi bir başlıktır ve kimliği köşeli parantez içinde taşır: `## [EB-2.3] Birim ekonomi tablosu`. Alt başlıklar (`###`) serbesttir.
+- Her rubrik maddesi bir başlıktır ve kimliği köşeli parantez içinde taşır: `## [EB-2.3] Birim ekonomi tablosu`. Alt başlıklar (`###`) serbesttir. Bir bölüm, aynı veya daha üst düzeydeki bir sonraki başlıkta biter (kimliksiz olsa da), yani boş bir bölüm sonraki başlığın metnini sayamaz.
 - Her bölümde boşluklar hariç en az 150 karakter gerçek içerik olmalı.
 - Aynı paragraf (60+ karakterlik satır) birden fazla bölümde geçemez. Şablon metni her bölüme kopyalamak FAIL olur.
-- N/A yalnızca rubrikte "N/A olabilir" denen maddelerde kullanılır. Bölüm `N/A: <en az 60 karakterlik gerekçe>` ile başlar.
-- Yasak: TODO, TBD, FIXME, XXX, Lorem ipsum, "sonra yapılacak", "daha sonra eklenecek", `[buraya …]`, `<placeholder>`, kısaltılmış örnek listeler, boş/`-`/`?` tablo hücreleri.
+- N/A yalnızca rubrikte "N/A olabilir" denen maddelerde kullanılır. Bölüm `N/A: <en az 60 karakterlik gerekçe>` ile başlar. Kalın yazım (`**N/A:**`) veya liste işareti de N/A sayılır; zorunlu bölümde N/A her biçimde FAIL'dir.
+- Yasak: TODO, TBD, FIXME, XXX (büyük harfle; "Ver todo" gibi yerelleştirilmiş metin ve "5XX XXX XX XX" gibi giriş maskeleri serbesttir), Lorem ipsum, "sonra yapılacak", "daha sonra eklenecek", `[buraya …]`, `<placeholder>`, kısaltılmış örnek listeler, boş/`-`/`?` tablo hücreleri.
 - Her artefaktın sonunda `## Kaynaklar ve varsayımlar` bölümü olur: kullanılan kaynaklar (URL + erişim tarihi) ve `ASSUMED`/`VERIFIED`/`UNVERIFIED` etiketli varsayımlar.
-- Faz 2, 5, 6, 7 artefaktlarında zaman-duyarlı bilgiler için şu satır zorunludur: `Doğrulama tarihi: YYYY-MM-DD`. Tarih 180 günden eski olamaz.
+- Faz 2, 5, 6, 7 artefaktlarında zaman-duyarlı bilgiler için şu satır zorunludur: `Doğrulama tarihi: YYYY-MM-DD` (etiket kalın yazılabilir). Tarih 180 günden eski olamaz.
+- Tablolar GFM biçimindedir; satır başındaki `|` isteğe bağlıdır, satır içi kod (`` `a || b` ``) hücre ayırıcı sayılmaz.
 
 ## 4. Yapılandırılmış bloklar
 
@@ -109,10 +111,13 @@ UNIT_ECONOMICS_VERDICT: NOT_VIABLE
 
 Kurallar:
 
-- `UNIT_ECONOMICS_VERDICT: VIABLE` yalnızca `LTV_CAC_RATIO ≥ 3.0` ve `PESSIMISTIC_LTV_CAC_RATIO ≥ 1.0` ise kabul edilir.
+- Artefaktta **tam olarak bir** `eb-economics` bloğu olur; senaryolar EB-2.5 tablosuna yazılır. `MODEL_TYPE` zorunludur.
+- Sayılar `89.50`, `89,50`, `1.357,90` veya `1,357.90` biçiminde yazılabilir; para birimi simgesi yok sayılır.
+- `UNIT_ECONOMICS_VERDICT: VIABLE` yalnızca betiğin **kendi yeniden hesapladığı** LTV/CAC ≥ 3.0 ve `PESSIMISTIC_LTV_CAC_RATIO ≥ 1.0` ise kabul edilir. Beyan edilen değerler yalnızca tutarlılık için ±%5 toleransla karşılaştırılır; tolerans eşiği aşmak için kullanılamaz. Kötümser oran temel orandan yüksek olamaz.
 - `NOT_VIABLE` dürüst bir sonuçtur. Betik `BLOCKED_DECISION` (çıkış kodu 2) döndürür ve kullanıcıdan karar istenir. Oranı tutturmak için varsayımları gerekçesiz iyileştirmek yasaktır. Denetçi, varsayım değişikliklerini kaynakla karşılaştırır.
-- Abonelik dışı modellerde (reklam, tek seferlik, hibrit) abonelik girdileri yerine `LTV_METHOD:` satırıyla hesap yöntemini açıkla. Betik bu durumda yalnızca CAC ve oran aritmetiğini denetler.
-- Yalnızca organik edinim planlanıyorsa `CPI: 0` ve `ORGANIC_ONLY_JUSTIFICATION:` zorunludur.
+- `MODEL_TYPE` abonelikse (veya blokta herhangi bir abonelik alanı varsa) altı abonelik alanının hepsi sayısal olarak zorunludur; `LTV_METHOD` bunun yerine geçmez.
+- Abonelik dışı modellerde (reklam, tek seferlik) abonelik girdileri yerine `LTV_METHOD:` satırıyla hesap yöntemini açıkla. Betik bu durumda CAC ve oran aritmetiğini denetler; LTV'nin doğruluğunu denetçi değerlendirir.
+- Yalnızca organik edinim planlanıyorsa: `CPI: 0`, `CAC: 0`, `ORGANIC_ONLY_JUSTIFICATION:` ve `PESSIMISTIC_NET_LTV:` zorunludur. `VIABLE` için net LTV ve kötümser net LTV pozitif olmalıdır.
 
 ### eb-aso (Faz 7, EB-7.3 bölümünde; her yerel ayar için bir blok)
 
@@ -145,7 +150,7 @@ $ xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 1
 EXIT_CODE: 0
 ````
 
-Her `$ komut` satırının ardından tam bir `EXIT_CODE: n` satırı gelir. Sıfırdan farklı kod varsa faz geçemez. Çıktı uydurulamaz: komut gerçekten çalıştırılmalı ve gerçek çıktısı kopyalanmalıdır.
+Her `$ komut` satırından sonra, bir sonraki komuttan önce, tam bir `EXIT_CODE: n` satırı gelir (betik bunları sırayla eşleştirir). Sıfırdan farklı kod varsa faz geçemez. Çıktı uydurulamaz: komut gerçekten çalıştırılmalı ve gerçek çıktısı kopyalanmalıdır.
 
 ## 6. Denetim raporu biçimi (`audits/*.md`)
 
@@ -153,7 +158,7 @@ Denetçi bu biçimde **döndürür**, orkestratör olduğu gibi dosyaya yazar:
 
 ```text
 HEDEF: Faz 2 | Gate A | Final
-GENEL KARAR: PASS | FAIL
+GENEL KARAR: PASS | FAIL | PARTIAL
 BETİK SONUCU: PASS | FAIL (verify_gate.py çıktısının özeti)
 
 | Kriter | Durum | Kanıt / Eksik |
@@ -165,7 +170,9 @@ ZORUNLU DÜZELTME LİSTESİ:
 1. …
 ```
 
-Betik şunları ister: `GENEL KARAR: PASS`; tablodaki her rubrik kimliği için `| PASS |` içeren bir satır; hiçbir satırda `| FAIL |` veya `| PARTIAL |` olmaması; raporun artefakt ve kanıt dosyalarından daha yeni olması.
+Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satırı** (ilk hücrede yalnızca o kimlik) ve o satırda `PASS`; hiçbir satırda `FAIL` veya `PARTIAL` olmaması; raporun artefakt ve kanıt dosyalarından daha yeni olması. Kalın yazım (`**PASS**`) kabul edilir.
+
+`PARTIAL` yalnızca `mark --phase N --blocked` için kullanılır: yazılım ve belge işi eksiksiz, kalan tek şey insan adımıysa denetçi o maddeleri `PARTIAL` ve `GENEL KARAR: PARTIAL` yazar. Bu durumda betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve raporda hiç `FAIL` olmamasını şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` ve `VERIFIED_PASS` durumları `--blocked` ile değiştirilemez.
 
 ## 7. Faz rubrikleri
 
@@ -225,7 +232,7 @@ Betik şunları ister: `GENEL KARAR: PASS`; tablodaki her rubrik kimliği için 
 - **EB-5.3** Veri ve çevrimdışı senkronizasyon: SSOT, outbox, idempotent API, sunucu imleci, istemci UUID, çakışma politikası. *N/A olabilir* (tamamen çevrimiçi veya yerel uygulama).
 - **EB-5.4** Backend/API sözleşmesi ve sunucu taraflı yetkilendirme (premium/abonelik durumu sunucuda doğrulanır). *N/A olabilir* (backend yok).
 - **EB-5.5** Güvenlik planı: OWASP MASVS risk profili (L1/L2/R/P) ve her kontrol grubunun kabul kriteri.
-- **EB-5.6** Gizlilik ve hukuki uyum matrisi: `context.target_regions` için geçerli yasalar (TR → KVKK, EU → GDPR/DSA/EAA, US → eyalet yasaları; çocuk kitlesi → COPPA vb.).
+- **EB-5.6** Gizlilik ve hukuki uyum matrisi: `context.target_regions` için geçerli yasalar (TR → KVKK, EU → GDPR; DSA ve EAA kapsamdaysa, kapsam dışıysa gerekçesiyle; US → eyalet yasaları; çocuk kitlesi → COPPA vb.).
 - **EB-5.7** SDK envanteri ve veri akışı: her SDK için toplanan veri, amaç, paylaşım, izin.
 - **EB-5.8** CI/CD, imzalama (sırlar yalnızca CI kasasında) ve dal stratejisi.
 - **EB-5.9** Uygulama kanıtı: build/lint/test sonuçları ve `evidence/phase-5.md`. *N/A olabilir* (kod kapsam dışı).
@@ -276,11 +283,11 @@ Betik şunları ister: `GENEL KARAR: PASS`; tablodaki her rubrik kimliği için 
 Komutlar:
 
 ```bash
-verify_gate.py --dir <WORK_DIR> init --project X --mode full_v1 --phases 1-8 --platforms ios,android --regions TR,EU [--children] [--code]
-verify_gate.py --dir <WORK_DIR> check --phase N [--with-audit]
-verify_gate.py --dir <WORK_DIR> check --gate a|final [--with-audit]
-verify_gate.py --dir <WORK_DIR> mark --phase N            # VERIFIED_PASS yazabilen tek komut
-verify_gate.py --dir <WORK_DIR> mark --phase N --blocked "insanın yapacağı adım"
-verify_gate.py --dir <WORK_DIR> mark --gate a|final
-verify_gate.py --dir <WORK_DIR> status
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" init --project X --mode full_v1 --phases 1-8 --platforms ios,android --regions TR,EU [--children] [--code]
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase N [--with-audit]
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --gate a|final [--with-audit]
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N            # VERIFIED_PASS yazabilen tek komut
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N --blocked "insanın yapacağı adım"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --gate a|final
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" status
 ```

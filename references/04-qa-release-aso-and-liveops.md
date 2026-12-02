@@ -62,7 +62,7 @@ Artefaktta her madde bir tablo satırıdır: `| Kimlik | Madde | Durum | Kanıt 
 | A06 | 2.5 Yalnızca genel (public) API'ler kullanılıyor. Ağ IPv6 uyumlu. Arka plan modları gerekçeli. |
 | A07 | 3.1.1 Dijital içerik/özellikler uygulama içi satın almayla satılıyor (bölgesel alternatif ödeme hakları hariç ⏱). "Satın Alımları Geri Yükle" çalışıyor. Sandbox testi yapıldı. |
 | A08 | 3.1.2 Abonelik ekranında fiyat, dönem, deneme ve yenileme koşulları açık. Gizlilik politikası ve kullanım koşulları (EULA) bağlantıları uygulamada ve meta veride var. |
-| A09 | 4.2 Asgari işlevsellik: salt web sarmalayıcı değil, çevrimdışında anlamlı davranıyor. |
+| A09 | 4.2 Asgari işlevsellik: yeniden paketlenmiş bir web sitesinin ötesinde, uygulamaya özgü özellik, içerik ve arayüz ile kalıcı fayda sunuyor. (Çevrimdışı davranış bir mağaza kuralı değil, ürün kalitesi konusudur: EB-4.2 ekran durumları.) |
 | A10 | 4.3 Spam yok: klon veya çoklu Bundle ID yok; doygun kategoride gerçek farklılaşma var. |
 | A11 | 4.8 Birincil hesap için üçüncü taraf/sosyal giriş varsa eşdeğer gizlilik odaklı giriş seçeneği de sunuluyor (ad ve e-postayla sınırlı, e-posta gizlenebilir, izinsiz reklam takibi yok). Sign in with Apple bu şartı karşılar ama zorunlu değildir ✔. |
 | A12 | 5.1.1(v) Hesap oluşturma varsa uygulama içinden hesap silme var (yalnızca devre dışı bırakma yetmez). Sign in with Apple token iptali (REST `/auth/revoke`) öneriliyor ✔. |
@@ -129,7 +129,7 @@ Tablo: `| SDK / bileşen | Toplanan veri türü | Amaç | Paylaşım | Bağlant�
   - Uygulama adı 2–30 karakter, alt başlık 30 karakter, promosyon metni 170 karakter.
   - Anahtar kelime alanı **100 bayttır**, 100 karakter değildir: Türkçe karakterler 2 bayt tutar. Virgülle ayrılır, virgülden sonra boşluk bırakılmaz, ad ve alt başlıktaki kelimeler tekrar edilmez.
   - Özel ürün sayfaları (Custom Product Pages) uygulama başına en fazla 70 tanedir. Temmuz 2025'ten beri bunlara anahtar kelime atanıp organik aramada gösterilebilir.
-  - Ekran görüntüsü: zorunlu iPhone seti "Dynamic Island (orta boy ekran)" içindir (1206×2622 veya 1179×2556). Büyük ekran (1320×2868, 1290×2796, 1260×2736) isteğe bağlıdır ⏱.
+  - Ekran görüntüsü ⏱ (App Store Connect Help, *Screenshot specifications*, doğrulama 2026-12-03): iPhone için "Dynamic Island (orta boy ekran)" seti zorunludur (1206×2622 veya 1179×2556). Aynı sayfa "Face ID (büyük ekran)" setini (1284×2778 veya 1242×2688), "Dynamic Island (büyük ekran)" seti (1320×2868, 1290×2796 veya 1260×2736) verilmemişse zorunlu sayar; bu yüzden iki büyük setten birini de yükle. iPad destekleniyorsa iPad 13 inç seti zorunludur. Nisan 2027'den itibaren iOS 27.1 SDK veya sonrasıyla derlenen uygulamalar için iPhone Duo ekran görüntüleri (dış 1398×2034, iç 2007×2853) zorunlu olacak.
   - İlk 3 ekran görüntüsünde kısa, okunaklı, faydaya odaklı başlıklar kullanılır.
 - **Google Play** ✔: Başlık 30, kısa açıklama 80, tam açıklama 4.000 karakter. Store Listing Experiments ile A/B testi ve özel mağaza sayfaları kullanılabilir.
 - **Davranışsal sinyaller** ⚠: İndirme hızı, sayfa dönüşüm oranı, puan ve yorum hızı, tutunma, kararlılık (vitals) ve güncelleme sıklığı görünürlüğü etkiler. Kesin ağırlıklar yayımlanmaz. Yerel puanlama istemini (SKStoreReviewController / In-App Review API) yalnızca olumlu bir görev tamamlandığında göster.

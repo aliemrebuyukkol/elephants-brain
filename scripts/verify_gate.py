@@ -14,7 +14,8 @@ quality; that is the independent auditor's job. It checks that:
   the artifact (with --with-audit / mark);
 * gates (A, final) only pass when state.json shows the required phases verified.
 
-Only `mark` writes VERIFIED_PASS into state.json, so a phase cannot be marked
+Only `mark` writes VERIFIED_PASS into state.json (with a sha256 fingerprint the
+gates re-check), so a phase cannot be marked
 done without passing these checks and an audit.
 
 Exit codes: 0 = PASS, 1 = FAIL (fix and re-run), 2 = BLOCKED (needs a human:
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import hashlib
 import json
 import re
 import sys
@@ -185,10 +187,12 @@ PHASE_STATUSES = (
 )
 
 PLACEHOLDER_PATTERNS = [
-    (r"\bTODO\b", "TODO"),
-    (r"\bTBD\b", "TBD"),
-    (r"\bFIXME\b", "FIXME"),
-    (r"\bXXX\b", "XXX"),
+    # Upper-case markers are matched case-sensitively so localized words
+    # (es/pt "todo") do not trip them; XXX inside input masks ("5XX XXX XX XX") is allowed.
+    (r"(?-i:\bTODO\b)", "TODO"),
+    (r"(?-i:\bTBD\b)", "TBD"),
+    (r"(?-i:\bFIXME\b)", "FIXME"),
+    (r"(?-i:(?<![\dX] )(?<![\dX])\bXXX\b(?! ?[\dX]))", "XXX"),
     (r"lorem ipsum", "Lorem ipsum"),
     (r"sonra\s+yap[ıi]lacak", "sonra yapılacak"),
     (r"daha\s+sonra\s+(?:eklenecek|doldurulacak|yaz[ıi]lacak)", "daha sonra eklenecek/doldurulacak"),
@@ -200,8 +204,8 @@ PLACEHOLDER_PATTERNS = [
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 TAG_RE = re.compile(r"\[(EB-\d+\.\d+)\]")
-NA_RE = re.compile(r"^\s*(?:N/A|UYGULANAMAZ)\s*:\s*(.+)", re.IGNORECASE | re.DOTALL)
-DATE_RE = re.compile(r"(?:Doğrulama tarihi|Dogrulama tarihi|Verified on)\s*:\s*(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
+NA_RE = re.compile(r"^[\s>*_\-]*(?:N/A|NA|UYGULANAMAZ|NOT APPLICABLE)[\s*_]*:[\s*_]*(.+)", re.IGNORECASE | re.DOTALL)
+DATE_RE = re.compile(r"(?:Doğrulama tarihi|Dogrulama tarihi|Verified on)[\s*_]*:[\s*_]*(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
 SOURCES_HEADING_RE = re.compile(r"^#{1,6}\s+.*(?:Kaynaklar|Sources)", re.IGNORECASE | re.MULTILINE)
 FENCE_BLOCK_RE = r"```{name}[^\n]*\n(.*?)```"
 
@@ -246,9 +250,15 @@ def save_state(base: Path, state: dict) -> None:
 
 
 def split_sections(text: str) -> Dict[str, str]:
-    """Map each [EB-x.y] tag to the text under its heading, up to the next tagged heading."""
+    """Map each [EB-x.y] tag to the text under its heading.
+
+    A section ends at the next heading of the same or a higher level (tagged or
+    not), so an empty section cannot borrow the text of the following one.
+    Deeper sub-headings stay inside the section.
+    """
     sections: Dict[str, List[str]] = {}
     current: Optional[str] = None
+    level = 0
     in_fence = False
     for line in text.splitlines():
         if line.strip().startswith("```"):
@@ -257,9 +267,11 @@ def split_sections(text: str) -> Dict[str, str]:
         if m:
             tag = TAG_RE.search(m.group(2))
             if tag:
-                current = tag.group(1)
+                current, level = tag.group(1), len(m.group(1))
                 sections.setdefault(current, [])
                 continue
+            if current is not None and len(m.group(1)) <= level:
+                current = None
         if current is not None:
             sections[current].append(line)
     return {k: "\n".join(v).strip() for k, v in sections.items()}
@@ -305,22 +317,58 @@ def find_placeholders(text: str) -> List[str]:
     return found
 
 
-def find_empty_table_cells(text: str) -> List[int]:
-    bad = []
-    in_fence = False
-    for no, line in enumerate(text.splitlines(), 1):
-        s = line.strip()
-        if s.startswith("```"):
+SEPARATOR_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
+EMPTY_CELL_VALUES = ("", "-", "—", "?", "...", "…")
+
+
+def split_cells(line: str) -> List[str]:
+    """Split a GFM table row into cells; inline code and escaped pipes are not separators."""
+    s = re.sub(r"`[^`]*`", "code", line.strip())
+    s = s.replace("\\|", "/")
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    return [c.strip() for c in s.split("|")]
+
+
+def clean_cell(cell: str) -> str:
+    """Drop markdown emphasis, emoji and punctuation around a cell value."""
+    c = re.sub(r"[*_~`]", "", cell)
+    c = re.sub(r"[^\w/ .:-]", " ", c)
+    return re.sub(r"\s+", " ", c).strip()
+
+
+def iter_table_rows(text: str):
+    """Yield (line_no, cells) for the header and body rows of every GFM table.
+
+    A table is recognised by its separator row (`| --- | --- |` or `--- | ---`),
+    so tables without a leading pipe are covered too. Fenced code is skipped.
+    """
+    lines = text.splitlines()
+    fenced, in_fence = [], False
+    for line in lines:
+        if line.strip().startswith("```"):
             in_fence = not in_fence
-            continue
-        if in_fence or not s.startswith("|") or s.count("|") < 3:
-            continue
-        if set(s) <= set("|-: "):
-            continue  # separator row
-        cells = s.strip("|").split("|")
-        if any(c.strip() in ("", "-", "—", "?", "...", "…") for c in cells):
-            bad.append(no)
-    return bad
+            fenced.append(True)
+        else:
+            fenced.append(in_fence)
+    i = 1
+    while i < len(lines):
+        is_sep = not fenced[i] and "|" in lines[i] and SEPARATOR_RE.match(lines[i])
+        if is_sep and "|" in lines[i - 1] and not fenced[i - 1]:
+            yield i, split_cells(lines[i - 1])
+            j = i + 1
+            while j < len(lines) and not fenced[j] and "|" in lines[j] and lines[j].strip():
+                yield j + 1, split_cells(lines[j])
+                j += 1
+            i = j
+        else:
+            i += 1
+
+
+def find_empty_table_cells(text: str) -> List[int]:
+    return [no for no, cells in iter_table_rows(text) if any(c in EMPTY_CELL_VALUES for c in cells)]
 
 
 def parse_kv_blocks(text: str, name: str) -> List[Dict[str, str]]:
@@ -339,10 +387,18 @@ def _num(kv: Dict[str, str], key: str) -> Optional[float]:
     raw = kv.get(key)
     if raw is None:
         return None
-    raw = raw.replace("%", "").replace(" ", "")
-    if raw.count(",") == 1 and "." not in raw:
-        raw = raw.replace(",", ".")
-    raw = raw.replace(",", "")
+    raw = re.sub(r"[%\s\u00a0₺$€£]", "", raw)
+    if "," in raw and "." in raw:
+        if raw.rfind(",") > raw.rfind("."):   # 1.357,90 (TR/EU)
+            raw = raw.replace(".", "").replace(",", ".")
+        else:                                  # 1,357.90 (EN)
+            raw = raw.replace(",", "")
+    elif raw.count(",") == 1:
+        raw = raw.replace(",", ".")            # 149,99
+    elif raw.count(",") > 1:
+        raw = raw.replace(",", "")             # 1,357,000
+    elif raw.count(".") > 1:
+        raw = raw.replace(".", "")             # 1.357.000
     try:
         return float(raw)
     except ValueError:
@@ -358,91 +414,160 @@ def _close(a: float, b: float) -> bool:
 # --------------------------------------------------------------------------
 # Special checks
 # --------------------------------------------------------------------------
+HYPOTHETICAL_RE = re.compile(
+    r"(?:"
+    # aorist + question particle: kullanır mısın(ız), öder misiniz, alır mıydınız, ister misin
+    r"\b(?:kullan|öde|al|satın al|abone ol|indir|yükle|dene|tavsiye ed|öner|iste|tercih ed|seç|geç)\w*?(?:ır|ir|ur|ür|ar|er|r)\s+m[ıiuü]"
+    # conditional past: öderdiniz, kullanırdınız, alırdın
+    r"|\b(?:kullan|öde|al|abone ol|indir|dene|tercih ed)\w*?(?:ır|ir|ur|ür|ar|er|r)d[ıiuü](?:n|m|k)"
+    # future + question particle: kullanacak mısın
+    r"|\b\w+(?:acak|ecek)\s+m[ıiuü]"
+    r"|\b(?:would|will) you\b|\bhow much would\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_question(text: str) -> bool:
+    return text.strip().rstrip("\"'”’»)]*_ ").endswith("?")
+
+
 def check_mom_test(section: str) -> List[str]:
-    questions = [ln for ln in section.splitlines() if ln.strip().rstrip("| ").endswith("?")]
+    questions = []
+    for line in section.splitlines():
+        parts = split_cells(line) if "|" in line else [line]
+        if any(_is_question(p) for p in parts):
+            questions.append(line)
     if len(questions) < 8:
         return [f"[EB-1.3] En az 8 görüşme sorusu gerekli, bulunan: {len(questions)}"]
     unique = {_normalize_line(q) for q in questions}
     if len(unique) < 8:
         return [f"[EB-1.3] En az 8 farklı soru gerekli; numara/ek dışında aynı olanlar tek sayılır (farklı: {len(unique)})"]
-    hypothetical = [q for q in questions if re.search(r"\b(kullanır m[ıi]s[ıi]n|öder misin|would you|will you)\b", q, re.IGNORECASE)]
+    hypothetical = [q for q in questions if HYPOTHETICAL_RE.search(q)]
     if hypothetical:
-        return [f"[EB-1.3] Varsayımsal gelecek sorusu yasak (Mom Test): {hypothetical[0].strip()[:80]}"]
+        return [f"[EB-1.3] Varsayımsal/gelecek sorusu yasak (Mom Test): {hypothetical[0].strip()[:80]}"]
     return []
 
 
+SUB_KEYS = ("PRICE_GROSS", "VAT_RATE", "STORE_FEE_RATE", "REFUND_RATE", "VARIABLE_COST_PER_PERIOD", "EXPECTED_PAID_PERIODS")
+
+
 def check_economics(text: str) -> Tuple[List[str], bool]:
-    """Returns (errors, needs_user_decision)."""
+    """Returns (errors, needs_user_decision).
+
+    Thresholds are applied to the script's own recomputed values, never to the
+    declared ones, so the ±5% consistency tolerance cannot be stacked to cross 3.0.
+    """
     blocks = parse_kv_blocks(text, "eb-economics")
     if not blocks:
         return ["[EB-2.3] ```eb-economics bloğu yok (bkz. references/05)"], False
+    if len(blocks) > 1:
+        return [f"[EB-2.3] Tam olarak bir eb-economics bloğu olmalı (bulunan: {len(blocks)}); senaryolar EB-2.5 tablosuna yazılır"], False
     kv = blocks[0]
     errors: List[str] = []
     verdict = (kv.get("UNIT_ECONOMICS_VERDICT") or "").upper()
     if verdict not in ("VIABLE", "NOT_VIABLE"):
         errors.append("[EB-2.3] UNIT_ECONOMICS_VERDICT VIABLE veya NOT_VIABLE olmalı")
+    model = (kv.get("MODEL_TYPE") or "").lower()
+    if not model:
+        errors.append("[EB-2.3] MODEL_TYPE zorunlu (subscription, one_time, ads, hybrid)")
     cpi, conv = _num(kv, "CPI"), _num(kv, "INSTALL_TO_PAID_CONVERSION")
     cac_decl, ltv_decl = _num(kv, "CAC"), _num(kv, "NET_LTV")
-    ratio_decl, pess = _num(kv, "LTV_CAC_RATIO"), _num(kv, "PESSIMISTIC_LTV_CAC_RATIO")
     for key, val in (("CPI", cpi), ("INSTALL_TO_PAID_CONVERSION", conv), ("CAC", cac_decl), ("NET_LTV", ltv_decl)):
         if val is None:
             errors.append(f"[EB-2.3] eb-economics alanı eksik/sayısal değil: {key}")
     if errors:
         return errors, False
-    if conv is not None and not (0 < conv <= 1):
-        errors.append("[EB-2.3] INSTALL_TO_PAID_CONVERSION 0-1 arası oran olmalı (ör. 0.05)")
-        return errors, False
+    if not (0 < conv <= 1):
+        return ["[EB-2.3] INSTALL_TO_PAID_CONVERSION 0-1 arası oran olmalı (ör. 0.05)"], False
+    if cpi < 0 or cac_decl < 0:
+        return ["[EB-2.3] CPI ve CAC negatif olamaz"], False
 
-    # Recompute LTV when subscription inputs are present.
-    sub_keys = ("PRICE_GROSS", "VAT_RATE", "STORE_FEE_RATE", "REFUND_RATE", "VARIABLE_COST_PER_PERIOD", "EXPECTED_PAID_PERIODS")
-    if all(_num(kv, k) is not None for k in sub_keys):
-        price, vat, fee, refund, var, periods = (_num(kv, k) for k in sub_keys)
+    # LTV: recomputed for subscriptions; any subscription key makes all six mandatory.
+    is_sub = "sub" in model or "abone" in model or any(k in kv for k in SUB_KEYS)
+    ltv_true = ltv_decl
+    net_period = None
+    if is_sub:
+        missing = [k for k in SUB_KEYS if _num(kv, k) is None]
+        if missing:
+            return [f"[EB-2.3] Abonelik modelinde şu alanlar sayısal olarak zorunlu: {', '.join(missing)} "
+                    "(LTV_METHOD abonelik hesabının yerine geçmez)"], False
+        price, vat, fee, refund, var, periods = (_num(kv, k) for k in SUB_KEYS)
         for key, val in (("VAT_RATE", vat), ("STORE_FEE_RATE", fee), ("REFUND_RATE", refund)):
             if not (0 <= val < 1):
                 errors.append(f"[EB-2.3] {key} 0-1 arası oran olmalı")
-        if not errors:
-            net = price / (1 + vat) * (1 - fee) * (1 - refund) - var
-            ltv_calc = net * periods
-            if not _close(ltv_decl, ltv_calc):
-                errors.append(f"[EB-2.3] NET_LTV tutarsız: beyan {ltv_decl:.2f}, hesaplanan {ltv_calc:.2f} "
-                              "(KDV komisyondan önce düşülür; formül references/05)")
+        if price <= 0 or periods <= 0:
+            errors.append("[EB-2.3] PRICE_GROSS ve EXPECTED_PAID_PERIODS pozitif olmalı")
+        if errors:
+            return errors, False
+        net_period = price / (1 + vat) * (1 - fee) * (1 - refund) - var
+        ltv_true = net_period * periods
+        if not _close(ltv_decl, ltv_true):
+            errors.append(f"[EB-2.3] NET_LTV tutarsız: beyan {ltv_decl:.2f}, hesaplanan {ltv_true:.2f} "
+                          "(KDV komisyondan önce düşülür; formül references/05)")
     elif not kv.get("LTV_METHOD"):
-        errors.append("[EB-2.3] Abonelik girdileri yoksa LTV_METHOD ile hesap yöntemi açıklanmalı")
+        errors.append("[EB-2.3] Abonelik dışı modelde LTV_METHOD ile hesap yöntemi açıklanmalı")
 
-    if cpi == 0:
+    if verdict == "VIABLE" and (ltv_true <= 0 or (net_period is not None and net_period <= 0)):
+        errors.append(f"[EB-2.3] VIABLE denmiş ama net LTV pozitif değil ({ltv_true:.2f})")
+
+    if cpi == 0:  # organic-only acquisition
         if not kv.get("ORGANIC_ONLY_JUSTIFICATION"):
             errors.append("[EB-2.3] CPI 0 ise ORGANIC_ONLY_JUSTIFICATION zorunlu")
-        return errors, verdict == "NOT_VIABLE"
-    cac_calc = cpi / conv
-    if not _close(cac_decl, cac_calc):
-        errors.append(f"[EB-2.3] CAC tutarsız: beyan {cac_decl:.2f}, CPI/dönüşüm = {cac_calc:.2f}")
-    ratio_calc = ltv_decl / cac_decl if cac_decl else 0.0
-    if ratio_decl is None or not _close(ratio_decl, ratio_calc):
-        errors.append(f"[EB-2.3] LTV_CAC_RATIO tutarsız/eksik: hesaplanan {ratio_calc:.2f}")
+        if cac_decl != 0:
+            errors.append(f"[EB-2.3] CPI 0 ise CAC 0 olmalı (beyan {cac_decl:.2f})")
+        pess_ltv = _num(kv, "PESSIMISTIC_NET_LTV")
+        if pess_ltv is None:
+            errors.append("[EB-2.3] Organik modelde PESSIMISTIC_NET_LTV zorunlu (EB-2.5 kötümser senaryo)")
+        elif verdict == "VIABLE" and pess_ltv <= 0:
+            errors.append(f"[EB-2.3] Kötümser senaryoda net LTV {pess_ltv:.2f} ≤ 0: VIABLE ile uyumsuz")
+        if errors:
+            return errors, False
+        if verdict == "NOT_VIABLE":
+            return ["[EB-2.3] UNIT_ECONOMICS_VERDICT: NOT_VIABLE (organik model). Kullanıcı kararı gerekli."], True
+        return [], False
+
+    cac_true = cpi / conv
+    if not _close(cac_decl, cac_true):
+        errors.append(f"[EB-2.3] CAC tutarsız: beyan {cac_decl:.2f}, CPI/dönüşüm = {cac_true:.2f}")
+    ratio_true = ltv_true / cac_true
+    ratio_decl, pess = _num(kv, "LTV_CAC_RATIO"), _num(kv, "PESSIMISTIC_LTV_CAC_RATIO")
+    if ratio_decl is None or not _close(ratio_decl, ratio_true):
+        errors.append(f"[EB-2.3] LTV_CAC_RATIO tutarsız/eksik: hesaplanan {ratio_true:.2f}")
     if pess is None:
         errors.append("[EB-2.3] PESSIMISTIC_LTV_CAC_RATIO zorunlu (EB-2.5 kötümser senaryo)")
+    elif pess > ratio_true * (1 + TOLERANCE):
+        errors.append(f"[EB-2.3] Kötümser oran ({pess:.2f}) temel orandan ({ratio_true:.2f}) yüksek olamaz")
     if errors:
         return errors, False
     if verdict == "VIABLE":
-        if ratio_calc < LTV_CAC_MIN:
-            errors.append(f"[EB-2.3] VIABLE denmiş ama LTV/CAC {ratio_calc:.2f} < {LTV_CAC_MIN}. "
+        if ratio_true < LTV_CAC_MIN:
+            errors.append(f"[EB-2.3] VIABLE denmiş ama yeniden hesaplanan LTV/CAC {ratio_true:.2f} < {LTV_CAC_MIN}. "
                           "Rakamları zorlamak yasak: modeli gerçekten değiştir ya da NOT_VIABLE yaz.")
         if pess < PESSIMISTIC_LTV_CAC_MIN:
             errors.append(f"[EB-2.3] Kötümser senaryo LTV/CAC {pess:.2f} < {PESSIMISTIC_LTV_CAC_MIN}: risk VIABLE ile uyumsuz.")
         return errors, False
     # NOT_VIABLE is an honest outcome that needs the user's decision.
-    return [f"[EB-2.3] UNIT_ECONOMICS_VERDICT: NOT_VIABLE (LTV/CAC {ratio_calc:.2f}). Kullanıcı kararı gerekli."], True
+    return [f"[EB-2.3] UNIT_ECONOMICS_VERDICT: NOT_VIABLE (LTV/CAC {ratio_true:.2f}). Kullanıcı kararı gerekli."], True
+
+
+PREAUDIT_STATUS_RE = re.compile(r"^(PASS|FAIL|PLANNED|N/A)\b", re.IGNORECASE)
 
 
 def check_store_preaudit(section: str) -> List[str]:
-    rows = [ln for ln in section.splitlines() if ln.strip().startswith("|")]
-    status_rows = [ln for ln in rows if re.search(r"\|\s*(PASS|FAIL|PLANNED|N/A)\s*\|", ln)]
+    ids = set()
+    fails = 0
+    for _no, cells in iter_table_rows(section):
+        cleaned = [clean_cell(c) for c in cells]
+        if any(re.match(r"^FAIL\b", c, re.IGNORECASE) for c in cleaned):
+            fails += 1
+        if any(PREAUDIT_STATUS_RE.match(c) for c in cleaned[1:]):
+            ids.add(cleaned[0].lower())
     errors = []
-    if len(status_rows) < 30:
-        errors.append(f"[EB-6.4] Ön denetimde durum sütunlu en az 30 madde gerekli, bulunan: {len(status_rows)}")
-    fails = [ln for ln in status_rows if re.search(r"\|\s*FAIL\s*\|", ln)]
+    if len(ids) < 30:
+        errors.append(f"[EB-6.4] Ön denetimde durum sütunlu en az 30 farklı madde gerekli, bulunan: {len(ids)}")
     if fails:
-        errors.append(f"[EB-6.4] Ön denetimde {len(fails)} FAIL madde var; düzeltilmeden geçilemez.")
+        errors.append(f"[EB-6.4] Ön denetimde {fails} FAIL madde var; düzeltilmeden geçilemez.")
     return errors
 
 
@@ -470,8 +595,11 @@ def check_aso(text: str, platforms: List[str]) -> List[str]:
         loc = kv.get("LOCALE") or f"blok {i}"
         if not kv.get("LOCALE"):
             errors.append(f"[EB-7.3] eb-aso {loc}: LOCALE eksik")
-        for plat in platforms:
-            for key in ASO_REQUIRED.get(plat, ()):
+        for plat in (p.lower() for p in platforms):
+            if plat not in ASO_REQUIRED:
+                errors.append(f"[EB-7.3] Bilinmeyen platform: {plat!r} (ios veya android)")
+                continue
+            for key in ASO_REQUIRED[plat]:
                 if not kv.get(key):
                     errors.append(f"[EB-7.3] eb-aso {loc}: {key} eksik")
         for key, limit in ASO_LIMITS.items():
@@ -519,25 +647,38 @@ def check_evidence(base: Path, phase: int) -> List[str]:
     path = base / "evidence" / f"phase-{phase}.md"
     if not path.exists():
         return [f"Kod kapsamda (context.code_in_scope=true) ama kanıt dosyası yok: {path}"]
-    text = path.read_text(encoding="utf-8")
-    commands = re.findall(r"^\$\s+\S.*$", text, flags=re.MULTILINE)
-    codes = re.findall(r"^EXIT_CODE:\s*(-?\d+)\s*$", text, flags=re.MULTILINE)
-    errors = []
+    errors: List[str] = []
+    pending: Optional[str] = None
+    commands = 0
+    for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if re.match(r"^\$\s+\S", line):
+            if pending is not None:
+                errors.append(f"{path.name}: '{pending[:50]}' komutunun EXIT_CODE satırı yok (satır {no} öncesi)")
+            pending, commands = line, commands + 1
+            continue
+        m = re.match(r"^EXIT_CODE:\s*(-?\d+)\s*$", line)
+        if m:
+            if pending is None:
+                errors.append(f"{path.name}: satır {no} EXIT_CODE bir komuta ait değil")
+            elif m.group(1) != "0":
+                errors.append(f"{path.name}: başarısız komut '{pending[:50]}' (EXIT_CODE {m.group(1)})")
+            pending = None
+    if pending is not None:
+        errors.append(f"{path.name}: son komut '{pending[:50]}' için EXIT_CODE satırı yok")
     if not commands:
         errors.append(f"{path.name}: '$ komut' satırı yok")
-    if len(codes) != len(commands):
-        errors.append(f"{path.name}: her komutun ardından 'EXIT_CODE: n' satırı olmalı ({len(commands)} komut, {len(codes)} kod)")
-    nonzero = [c for c in codes if c != "0"]
-    if nonzero:
-        errors.append(f"{path.name}: başarısız komut var (EXIT_CODE {', '.join(nonzero)})")
     return errors
 
 
 # --------------------------------------------------------------------------
 # Phase / audit / gate checks
 # --------------------------------------------------------------------------
-def check_phase(base: Path, phase: int, state: Optional[dict]) -> Tuple[List[str], bool]:
-    """Returns (errors, needs_user_decision)."""
+def check_phase(base: Path, phase: int, state: Optional[dict], skip_evidence: bool = False) -> Tuple[List[str], bool]:
+    """Returns (errors, needs_user_decision).
+
+    skip_evidence is used only for BLOCKED_EXTERNAL phases, whose remaining
+    step (e.g. a real-device run) is exactly what a human still has to do.
+    """
     rule = PHASES.get(phase)
     if rule is None:
         return [f"Geçersiz faz: {phase}"], False
@@ -549,8 +690,8 @@ def check_phase(base: Path, phase: int, state: Optional[dict]) -> Tuple[List[str
     errors: List[str] = []
     decision = False
 
-    if phase == 5 and state and state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS":
-        errors.append("full_v1 modunda Gate A PASS olmadan Faz 5 başlatılamaz")
+    if phase >= 5 and state and state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS":
+        errors.append(f"full_v1 modunda Gate A PASS olmadan Faz {phase} başlatılamaz")
 
     for label in find_placeholders(text):
         errors.append(f"Yasaklı yer tutucu: {label}")
@@ -590,7 +731,7 @@ def check_phase(base: Path, phase: int, state: Optional[dict]) -> Tuple[List[str
         errors.extend(econ_errors)
     if phase == 7:
         errors.extend(check_aso(text, ctx.get("platforms") or ["ios", "android"]))
-    if rule.get("evidence") and ctx.get("code_in_scope"):
+    if rule.get("evidence") and ctx.get("code_in_scope") and not skip_evidence:
         errors.extend(check_evidence(base, phase))
     return errors, decision
 
@@ -599,24 +740,58 @@ def audit_path(base: Path, target: str) -> Path:
     return base / "audits" / f"{target}.md"
 
 
-def check_audit(base: Path, target: str, required_ids: List[str], newer_than: List[Path]) -> List[str]:
+def check_audit(base: Path, target: str, required_ids: List[str], newer_than: List[Path],
+                allow_partial: bool = False) -> List[str]:
+    """The audit must say PASS overall and give every rubric id its own PASS row.
+
+    allow_partial is used only for BLOCKED_EXTERNAL phases: PARTIAL is then
+    accepted for items that wait on a human step, FAIL never is.
+    """
     path = audit_path(base, target)
     if not path.exists():
         return [f"Bağımsız denetim raporu yok: {path} (orkestratör denetçi çıktısını buraya yazmalı)"]
     text = path.read_text(encoding="utf-8")
+    plain = re.sub(r"[*_]", "", text)
+    ok_values = ("PASS", "PARTIAL") if allow_partial else ("PASS",)
     errors = []
-    if not re.search(r"GENEL KARAR\s*:\s*\**\s*PASS\b", text, re.IGNORECASE):
-        errors.append(f"{path.name}: 'GENEL KARAR: PASS' yok")
-    if re.search(r"\|\s*(FAIL|PARTIAL)\s*\|", text):
-        errors.append(f"{path.name}: tabloda FAIL/PARTIAL kriter var")
+    verdict = re.search(r"GENEL KARAR\s*:\s*([A-Z_]+)", plain, re.IGNORECASE)
+    if not verdict or verdict.group(1).upper() not in ok_values:
+        errors.append(f"{path.name}: 'GENEL KARAR: {' / '.join(ok_values)}' yok")
+    rows = [[clean_cell(c) for c in cells] for _no, cells in iter_table_rows(text)]
+    bad_values = ("FAIL",) if allow_partial else ("FAIL", "PARTIAL")
+    if any(c.upper() in bad_values for r in rows for c in r[1:]):
+        errors.append(f"{path.name}: tabloda {'/'.join(bad_values)} kriter var")
     for rid in required_ids:
-        if not re.search(re.escape(rid) + r".*\|\s*PASS\s*\|", text):
-            errors.append(f"{path.name}: {rid} için PASS satırı yok")
+        own = [r for r in rows if r and r[0].upper() == rid]
+        if not own or not any(c.upper() in ok_values for c in own[0][1:]):
+            errors.append(f"{path.name}: {rid} için kendi satırında PASS yok (her kriter ayrı satırda)")
     a_mtime = path.stat().st_mtime
     for dep in newer_than:
         if dep.exists() and dep.stat().st_mtime > a_mtime + 1:
             errors.append(f"{path.name}: denetim {dep.name} dosyasından eski; yeniden denetle")
     return errors
+
+
+def phase_fingerprint(base: Path, phase: int) -> str:
+    """sha256 over the phase artifact and its evidence file, recorded by `mark`."""
+    h = hashlib.sha256()
+    for dep in phase_deps(base, phase):
+        h.update(dep.name.encode())
+        h.update(dep.read_bytes() if dep.exists() else b"<missing>")
+    return h.hexdigest()
+
+
+def check_closed_phase(base: Path, p: int, state: dict) -> List[str]:
+    """Re-verify a phase that state.json says is closed: content, its own audit, and fingerprint."""
+    ph = state.get("phases", {}).get(str(p), {})
+    st = ph.get("status")
+    blocked = st == "BLOCKED_EXTERNAL"
+    errs, _ = check_phase(base, p, state, skip_evidence=blocked)
+    ids = list(PHASES[p]["sections"])
+    errs += check_audit(base, f"phase-{p}", ids, phase_deps(base, p), allow_partial=blocked)
+    if ph.get("fingerprint") != phase_fingerprint(base, p):
+        errs.append("artefakt/kanıt `mark` sonrasında değişmiş ya da durum elle yazılmış; yeniden denetle ve `mark` et")
+    return [f"[Faz {p}] {e}" for e in errs]
 
 
 def phase_deps(base: Path, phase: int) -> List[Path]:
@@ -628,7 +803,12 @@ def phase_deps(base: Path, phase: int) -> List[Path]:
 
 
 def check_gate(base: Path, gate: str, state: dict, with_audit: bool) -> Tuple[List[str], bool]:
-    """Returns (errors, partial). partial=True means only BLOCKED_EXTERNAL items remain."""
+    """Returns (errors, partial). partial=True means only BLOCKED_EXTERNAL items remain.
+
+    Every phase the gate depends on is re-verified (artifact, its own audit and
+    the fingerprint recorded by `mark`), so neither an edit after `mark` nor a
+    hand-edited state.json gets through.
+    """
     errors: List[str] = []
     targets = [int(p) for p in state.get("target_phases", [])]
     phases = state.get("phases", {})
@@ -641,10 +821,10 @@ def check_gate(base: Path, gate: str, state: dict, with_audit: bool) -> Tuple[Li
             st = phases.get(str(p), {}).get("status")
             if st != "VERIFIED_PASS":
                 errors.append(f"Gate A: Faz {p} durumu {st} (VERIFIED_PASS gerekli)")
-            errs, _ = check_phase(base, p, state)
-            errors.extend(f"[Faz {p}] {e}" for e in errs)
+                continue
+            errors.extend(check_closed_phase(base, p, state))
         if with_audit:
-            deps = [base / "artifacts" / PHASES[p]["file"] for p in need]
+            deps = [d for p in need for d in phase_deps(base, p)]
             errors.extend(check_audit(base, "gate-a", GATE_RUBRIC["a"], deps))
     elif gate == "final":
         if state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS":
@@ -653,18 +833,31 @@ def check_gate(base: Path, gate: str, state: dict, with_audit: bool) -> Tuple[Li
             st = phases.get(str(p), {}).get("status")
             if st == "BLOCKED_EXTERNAL":
                 partial = True
-                continue
-            if st != "VERIFIED_PASS":
+            elif st != "VERIFIED_PASS":
                 errors.append(f"Final: Faz {p} durumu {st}")
                 continue
-            errs, _ = check_phase(base, p, state)
-            errors.extend(f"[Faz {p}] {e}" for e in errs)
+            errors.extend(check_closed_phase(base, p, state))
         if with_audit:
-            deps = [base / "artifacts" / PHASES[p]["file"] for p in targets if p in PHASES]
+            deps = [d for p in targets if p in PHASES for d in phase_deps(base, p)]
             errors.extend(check_audit(base, "final", GATE_RUBRIC["final"], deps))
     else:
         errors.append(f"Bilinmeyen kapı: {gate}")
     return errors, partial
+
+
+def next_step(state: dict) -> Optional[str]:
+    """The next thing to do, honouring Gate A in full_v1."""
+    open_phases = [p for p in state["target_phases"]
+                   if state["phases"][str(p)]["status"] not in ("VERIFIED_PASS", "BLOCKED_EXTERNAL")]
+    gate_a_due = (state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS"
+                  and all(state["phases"][str(p)]["status"] == "VERIFIED_PASS" for p in GATE_A_PHASES))
+    if gate_a_due and (not open_phases or open_phases[0] >= 5):
+        return "Gate A (denetçi GA-1…GA-4 → audits/gate-a.md → mark --gate a)"
+    if open_phases:
+        return f"Faz {open_phases[0]}"
+    if state.get("final_audit_status") not in ("PASS", "PARTIAL"):
+        return "final çapraz denetim (check --gate final --with-audit, ardından mark --gate final)"
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -691,6 +884,15 @@ def cmd_init(args) -> int:
         print(f"FAIL: {base / 'state.json'} zaten var (devam etmek için `status`, sıfırlamak için --force)")
         return EXIT_FAIL
     targets = parse_phases(args.phases)
+    platforms = [p.strip().lower() for p in args.platforms.split(",") if p.strip()]
+    bad = [p for p in platforms if p not in ASO_REQUIRED]
+    if bad or not platforms:
+        print(f"FAIL: --platforms yalnızca ios ve/veya android olabilir (verilen: {args.platforms!r})")
+        return EXIT_FAIL
+    if args.mode == "full_v1" and any(p >= 5 for p in targets) and not set(GATE_A_PHASES) <= set(targets):
+        print("FAIL: full_v1 modunda Faz 5+ hedefleniyorsa Faz 1-4 de hedefte olmalı (Gate A için). "
+              "Yalnızca belirli fazlar için --mode targeted kullan.")
+        return EXIT_FAIL
     for sub in ("artifacts", "audits", "evidence"):
         (base / sub).mkdir(parents=True, exist_ok=True)
     state = {
@@ -703,7 +905,7 @@ def cmd_init(args) -> int:
         "final_audit_status": "PENDING",
         "created_at": _now_iso(),
         "context": {
-            "platforms": [p.strip() for p in args.platforms.split(",") if p.strip()],
+            "platforms": platforms,
             "target_regions": [r.strip() for r in args.regions.split(",") if r.strip()],
             "children_audience": args.children,
             "code_in_scope": args.code,
@@ -787,6 +989,18 @@ def cmd_mark(args) -> int:
     if args.blocked:
         if len(args.blocked.strip()) < 20:
             return _report(False, f"faz {phase}", ["--blocked gerekçesi en az 20 karakter olmalı"])
+        if ph["status"] in ("VERIFIED_PASS", "BLOCKED_LOOP_LIMIT", "BLOCKED_DECISION"):
+            return _report(False, f"faz {phase}", [
+                f"Durum {ph['status']}: --blocked ile değiştirilemez (döngü sınırı ve kullanıcı kararı insan adımı sayılmaz)"])
+        # Everything except the human step must already be done: full artifact
+        # checks (only command evidence may wait) and a fresh audit with no FAIL.
+        errors, _ = check_phase(base, int(phase), state, skip_evidence=True)
+        ids = list(PHASES[int(phase)]["sections"].keys())
+        if not errors:
+            errors = check_audit(base, f"phase-{phase}", ids, phase_deps(base, int(phase)), allow_partial=True)
+        if errors:
+            return _report(False, f"faz {phase} BLOCKED_EXTERNAL yapılamaz: önce yazılım/belge işini bitir", errors)
+        ph["fingerprint"] = phase_fingerprint(base, int(phase))
         ph["status"] = "BLOCKED_EXTERNAL"
         ph["open_gaps"] = [f"İNSAN ADIMI: {args.blocked.strip()}"]
         ph["history"].append({"at": _now_iso(), "result": "BLOCKED_EXTERNAL", "reason": args.blocked.strip()})
@@ -801,6 +1015,7 @@ def cmd_mark(args) -> int:
     ph["attempts"] += 1
     if not errors:
         ph["status"] = "VERIFIED_PASS"
+        ph["fingerprint"] = phase_fingerprint(base, int(phase))
         ph["open_gaps"] = []
         ph["history"].append({"at": _now_iso(), "result": "VERIFIED_PASS", "attempt": ph["attempts"]})
         nxt = [p for p in state["target_phases"] if state["phases"][str(p)]["status"] not in ("VERIFIED_PASS", "BLOCKED_EXTERNAL")]
@@ -839,15 +1054,15 @@ def cmd_status(args) -> int:
             continue
         gaps = f" | açık eksik: {len(ph['open_gaps'])}" if ph["open_gaps"] else ""
         print(f"  Faz {num} ({PHASES[int(num)]['title']}): {ph['status']} | deneme {ph['attempts']}{gaps}")
-    pending = [p for p in state["target_phases"] if state["phases"][str(p)]["status"] not in ("VERIFIED_PASS", "BLOCKED_EXTERNAL")]
     if s_errors:
         for e in s_errors:
             print(f"  ! {e}")
         return EXIT_FAIL
-    if pending:
-        print(f"Sıradaki: Faz {pending[0]}")
-    elif state.get("final_audit_status") not in ("PASS", "PARTIAL"):
-        print("Sıradaki: final çapraz denetim (check --gate final --with-audit, ardından mark --gate final)")
+    step = next_step(state)
+    if step:
+        print(f"Sıradaki: {step}")
+    elif state.get("final_audit_status") == "PARTIAL":
+        print("Yazılım ve belge işi kapandı; BLOCKED_EXTERNAL fazlardaki insan adımları bekliyor.")
     else:
         print("Tüm hedef fazlar kapandı.")
     return EXIT_PASS

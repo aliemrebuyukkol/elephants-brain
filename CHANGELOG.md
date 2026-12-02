@@ -21,7 +21,17 @@ Gemini ile hazırlanan ilk taslak (v1.0.0) incelendi; bulunan eksikler bu sürü
 - Yeni komutlar: `init`, `mark` (VERIFIED_PASS yazabilen tek yol), `status`. Eski `--phase N` kullanımı da çalışıyor.
 - Deneme sınırı: 5 başarısız denemeden sonra faz `BLOCKED_LOOP_LIMIT` oluyor. Önceki sürümde döngü sınırsızdı.
 - Kopya içerik denetimi: aynı paragraf birden fazla rubrik bölümünde geçiyorsa ya da Mom Test soruları yalnızca numarayla farklılaşıyorsa FAIL. (Bağımsız denetçi duman testinde bulundu.)
-- 39 birim testi eklendi.
+- Yayın öncesi 3 bağımsız inceleme (doğrulayıcıyı kandırma, Claude Code entegrasyonu, dürüstlük ve içerik) 31 bulgu çıkardı; hepsi düzeltildi:
+  - `mark --blocked` artık bitmiş artefakt ve FAIL içermeyen güncel denetim istiyor; döngü sınırı, kullanıcı kararı ve PASS durumları bu yolla değiştirilemiyor. Final kapısı engelli fazları da denetliyor.
+  - Gate A ve final, kapanmış her fazın kendi denetimini ve `mark` sırasında kaydedilen sha256 parmak izini yeniden denetliyor.
+  - Ekonomi: VIABLE eşiği yeniden hesaplanan değerlere uygulanıyor; abonelikte LTV hesabı atlanamıyor; organik modelde de pozitif LTV ve kötümser senaryo isteniyor; tek blok zorunlu; `1.357,90` gibi Türkçe sayılar doğru okunuyor.
+  - Ayrıştırma: kalın `**N/A:**`, kalın `**FAIL**`/`**PASS**`, kalın tarih etiketi, satır başı çizgisiz tablolar ve satır içi koddaki `||` doğru işleniyor; bölümler aynı düzeydeki bir sonraki başlıkta bitiyor; denetimde her kriter ayrı satır olmalı; kanıt komutları ve çıkış kodları sırayla eşleşiyor; "Ver todo" ve "5XX XXX XX XX" artık yer tutucu sayılmıyor.
+  - Mom Test: resmi ve koşul kipindeki varsayımsal sorular ("kullanır mısınız?", "öderdiniz") ve tablo içindeki sorular yakalanıyor.
+  - `init` platformları küçük harfe çevirip doğruluyor; `full_v1` Faz 1–4 olmadan Faz 5+ ile başlatılamıyor; `full_v1`'de Gate A, Faz 5–8'in tümünden önce zorunlu ve `status` bunu gösteriyor.
+  - SKILL.md'deki `$EB` kabuk değişkeni zsh'de ve boşluklu yollarda bozuluyordu; tam ve tırnaklı komut kullanılıyor.
+  - Alt ajanlara dağıtım/yükleme/push yasağı eklendi; delegasyon istemi bu kuralı taşıyor.
+  - İçerik: Apple 4.2 çevrimdışı şartı içermiyor; App Store büyük ekran görüntüsü setlerinden biri koşullu olarak zorunlu ve iPhone Duo notu eklendi; EAA ve DSA kapsam ve muafiyetleri eklendi; özellik bayrağı önerisi 2.5.19 ile uyumlu hale getirildi; WCAG 3.2.6 koşullu olarak düzeltildi.
+- 59 birim testi.
 
 ### İçerik doğruluğu (2026-12-03 tarihinde resmi kaynaklarla kontrol edildi)
 
