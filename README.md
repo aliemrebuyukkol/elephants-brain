@@ -61,7 +61,7 @@ tests/                           doğrulayıcı ve paket tutarlılığı testler
 - Eksik veya yüzeysel rubrik bölümleri, izin verilmeyen `N/A`, kısa gerekçeli `N/A`.
 - TODO/TBD/Lorem ipsum ve benzeri yer tutucular, boş tablo hücreleri.
 - Bölümler arasında kopyalanmış paragraflar (aynı jenerik metni her bölüme yapıştırmak).
-- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır; tablo içindeki sorular da sayılır) veya varsayımsal/gelecek sorusu ("kullanır mısınız?", "öder misiniz?", "alır mıydınız?", "ne kadar öderdiniz?", "kullanacak mısın?"). Desen kapsamlıdır ama her biçimi yakalayamaz; kalanı denetçi değerlendirir.
+- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır; tablo içindeki sorular da sayılır) veya varsayımsal/gelecek sorusu ("kullanır mısınız?", "para verir misiniz?", "ne kadar öderdiniz?", "kullanacak mısın?", "ödemeye hazır mısınız?", "işinize yarar mı?"). Kibar istekler ("anlatır mısınız?") ve geçmiş zaman soruları serbesttir. Türkçe çekim zengin olduğu için desen her biçimi yakalayamaz ve nadiren yanlış alarm verebilir; kalanı denetçi değerlendirir.
 - `eb-economics` bloğu: LTV, CAC ve LTV/CAC yeniden hesaplanır ve VIABLE eşiği betiğin **kendi** hesabına uygulanır (±%5 tutarlılık toleransı eşiği aşmak için yığılamaz). Abonelik modelinde LTV hesabı atlanamaz; organik modelde de kötümser senaryo istenir. Dürüst bir `NOT_VIABLE` sonucu kullanıcı kararına (çıkış kodu 2) gider.
 - `eb-aso` bloğu: karakter sınırları ve iOS anahtar kelime alanının **bayt** sınırı (Türkçe karakterler 2 bayt sayılır), boşluk ve tekrar kontrolü.
 - 30'dan az farklı maddeli veya `FAIL` içeren mağaza ön denetimi (`**FAIL**`, `FAIL ❌` ve kapanış çizgisiz satırlar dahil).
@@ -70,7 +70,8 @@ tests/                           doğrulayıcı ve paket tutarlılığı testler
 - Artefakttan eski, FAIL içeren, rubrik maddesini atlayan veya birden fazla maddeyi tek satıra toplayan denetim raporu.
 - `full_v1` modunda Gate A'dan önce Faz 5–8'e geçiş.
 - Kapılarda: `mark` sonrası değişmiş artefakt (sha256 parmak izi), eskimiş faz denetimi veya elle yazılmış `VERIFIED_PASS`.
-- Yazılım ve belge işi bitmeden `--blocked` ile kapatılmaya çalışılan faz; döngü sınırına takılmış fazın "insan adımı" diye yeniden etiketlenmesi.
+- Yazılım ve belge işi bitmeden `--blocked` ile kapatılmaya çalışılan faz; döngü sınırına takılmış fazın "insan adımı" diye yeniden etiketlenmesi; kullanıcı kararı (`--user-decision`) olmadan döngü sınırından sonra devam.
+- `state.json`'da elle değiştirilmiş kapsam (hedef fazlar, kod kapsamı, platformlar). Kapsam yalnızca `rescope` ile, gerekçe kaydıyla değişir.
 
 ## Geliştirme
 

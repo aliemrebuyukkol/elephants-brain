@@ -74,7 +74,7 @@ Matris (EB-5.6) yalnızca `context.target_regions` ve kitle için geçerli yasal
 - GDPR: hukuki dayanak, veri işleme kayıtları, DPIA (yüksek riskte), veri sahibi hakları, AB dışına aktarım mekanizmaları.
 - Çocuk rızası yaşı üye devlete göre 13–16 arasında değişir.
 - DSA: reşit olmayanlara profillemeye dayalı reklam yasağı (md. 28) ve karanlık desen yasağı (md. 25) **çevrimiçi platformlara** (kullanıcı içeriğini barındırıp kamuya yayan hizmetler) uygulanır; mikro ve küçük işletmeler bu bölümün yükümlülüklerinden muaftır (md. 19). Uygulamanın platform olup olmadığını ve işletme ölçeğini gerekçeyle yaz; kapsam dışıysa matrise "uygulanmaz (gerekçe)" yaz. Karanlık desen yasağı uygulanmasa bile etik korumalar (Referans 02) yine zorunludur.
-- EAA yalnızca direktifin md. 2(2) listesindeki hizmetleri kapsar (e-ticaret, tüketici bankacılığı, e-kitap, yolcu taşımacılığı, elektronik iletişim vb.); hizmet sunan mikro işletmeler (10 kişiden az çalışan ve yıllık ciro ≤ 2 milyon €) muaftır (md. 4(5)). Ayrıntı için bkz. Referans 02.
+- EAA yalnızca direktifin md. 2(2) listesindeki hizmetleri kapsar (e-ticaret, tüketici bankacılığı, e-kitap, yolcu taşımacılığı, elektronik iletişim vb.); hizmet sunan mikro işletmeler (10 kişiden az çalışan ve yıllık cirosu veya yıllık bilanço toplamı ≤ 2 milyon €; tanım md. 3(23)) muaftır (md. 4(5)). Ayrıntı için bkz. Referans 02.
 
 **ABD — COPPA (FTC, değiştirilmiş kural)** ✔: 23 Haziran 2025'te yürürlüğe girdi, tam uyum tarihi 22 Nisan 2026.
 

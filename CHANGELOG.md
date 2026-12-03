@@ -31,7 +31,16 @@ Gemini ile hazırlanan ilk taslak (v1.0.0) incelendi; bulunan eksikler bu sürü
   - SKILL.md'deki `$EB` kabuk değişkeni zsh'de ve boşluklu yollarda bozuluyordu; tam ve tırnaklı komut kullanılıyor.
   - Alt ajanlara dağıtım/yükleme/push yasağı eklendi; delegasyon istemi bu kuralı taşıyor.
   - İçerik: Apple 4.2 çevrimdışı şartı içermiyor; App Store büyük ekran görüntüsü setlerinden biri koşullu olarak zorunlu ve iPhone Duo notu eklendi; EAA ve DSA kapsam ve muafiyetleri eklendi; özellik bayrağı önerisi 2.5.19 ile uyumlu hale getirildi; WCAG 3.2.6 koşullu olarak düzeltildi.
-- 59 birim testi.
+- İkinci bağımsız inceleme (25 ajan, her bulgu ayrıca çürütülmeye çalışıldı) 15 yeni bulgu ve 7 kısmi düzeltme çıkardı; hepsi düzeltildi:
+  - Kapsam alanları (`mode`, `target_phases`, platformlar, `code_in_scope`) parmak iziyle korunuyor; değişiklik yalnızca `rescope` komutuyla ve gerekçe kaydıyla yapılabiliyor.
+  - Döngü sınırı ve kullanıcı kararı durumlarında düz `mark` reddediliyor; `--user-decision` kararı kaydedip devam ettiriyor. Kullanıcının bilerek kabul ettiği `NOT_VIABLE` sonucu bu yolla kapanıyor ve kapılardan geçiyor.
+  - Bir fazın yeniden `mark` edilmesi Gate A ve final durumunu `PENDING` yapıyor; final, `full_v1`'de Gate A denetiminin güncelliğini de denetliyor.
+  - `full_v1`'de Faz 1–4 engelli kapatılamıyor (Gate A'yı kilitliyordu); Gate A ön koşulu ve PARTIAL denetim deneme hakkı tüketmiyor; `check --pending-human` denetçinin insan adımı bekleyen fazı doğrulamasını sağlıyor.
+  - Mom Test deseni yeniden yazıldı: çoğul isimler ("kullanıcılar mı"), -acak/-ecek isimleri ("yiyecek mi"), şimdiki zaman ve kibar istekler ("anlatır mısınız") artık yanlış alarm vermiyor; "para verir misiniz", "ihtiyaç duyar mısınız", "işinize yarar mı", "ödemeye hazır mısınız" yakalanıyor.
+  - Ekonomi: `nan`/`inf` ve negatif değişken maliyet reddediliyor; `1.200` gibi belirsiz sayılar açık bir mesajla reddediliyor.
+  - Ön denetimde `FAILED`, `Başarısız`, `✗`, `NOT PASS` da başarısız sayılıyor; eksik hücreli kısa satırlar ve `&nbsp;`/`--` gibi dolgu hücreler boş sayılıyor; iki nokta üst üste olmadan yazılmış N/A ("N/A —", "Uygulanamaz.") yakalanıyor, "NA" bölge kodu N/A sayılmıyor; `### Kaynaklar` başlığı boş bölümü dolduramıyor.
+  - EAA mikro işletme tanımı md. 3(23)'e göre düzeltildi (ciro **veya** bilanço toplamı).
+- 73 birim testi.
 
 ### İçerik doğruluğu (2026-12-03 tarihinde resmi kaynaklarla kontrol edildi)
 

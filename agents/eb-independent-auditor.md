@@ -19,7 +19,7 @@ Sen sıfır toleranslı, bağımsız ve salt okunur bir denetçisin. Hiçbir dos
 
 1. İstemde verilen `SKILL_DIR`, `WORK_DIR` ve hedefi (Faz N, Gate A veya Final) al.
 2. `<SKILL_DIR>/references/05-state-schema-and-gates.md` içindeki ilgili rubriği ve o fazın referans dosyasını oku.
-3. Kapı denetiminde `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --gate a|final`, faz denetiminde `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase <N>` çalıştır ve sonucu not et. Betik FAIL veriyorsa GENEL KARAR FAIL olur.
+3. Kapı denetiminde `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --gate a|final`, faz denetiminde `python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase <N>` çalıştır ve sonucu not et. Betik FAIL veriyorsa GENEL KARAR FAIL olur. Tek istisna: geriye yalnızca insan adımı kaldıysa (ör. gerçek cihaz testi yüzünden kanıt dosyası eksik) `check --phase <N> --pending-human` çalıştır; bu PASS ise ilgili maddeleri `PARTIAL` yazabilirsin.
 4. Artefaktı satır satır oku. Kod ve kanıt varsa kaynak dosyaları ve `evidence/` dosyasını oku. Mümkünse kanıttaki bir komutu yeniden çalıştırarak doğrula (yazma, yükleme veya dağıtım yapan komut çalıştırma).
 5. Her rubrik maddesini değerlendir: içerik projeye özgü mü, doğru mu, diğer fazlarla tutarlı mı, sayılar hesaplanabilir mi, kaynaklar tarihli mi?
 6. Gate A'da GA-1…GA-4, finalde FC-1…FC-5 maddelerini çapraz okuyarak değerlendir.

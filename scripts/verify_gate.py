@@ -30,6 +30,7 @@ import argparse
 import datetime as _dt
 import hashlib
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -204,7 +205,10 @@ PLACEHOLDER_PATTERNS = [
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 TAG_RE = re.compile(r"\[(EB-\d+\.\d+)\]")
-NA_RE = re.compile(r"^[\s>*_\-]*(?:N/A|NA|UYGULANAMAZ|NOT APPLICABLE)[\s*_]*:[\s*_]*(.+)", re.IGNORECASE | re.DOTALL)
+# "N/A: …", "**N/A:** …", "N/A — …", "Uygulanamaz. …", "Not applicable: …" all count as N/A.
+# Bare "NA" is not accepted: it is also the North America region code.
+NA_RE = re.compile(r"^[\s>*_\-]*(?:N/A|UYGULANAMAZ|UYGULANMAZ|NOT APPLICABLE)(?![\w/])[\s*_.:;,—–-]*(.*)",
+                   re.IGNORECASE | re.DOTALL)
 DATE_RE = re.compile(r"(?:Doğrulama tarihi|Dogrulama tarihi|Verified on)[\s*_]*:[\s*_]*(\d{4}-\d{2}-\d{2})", re.IGNORECASE)
 SOURCES_HEADING_RE = re.compile(r"^#{1,6}\s+.*(?:Kaynaklar|Sources)", re.IGNORECASE | re.MULTILINE)
 FENCE_BLOCK_RE = r"```{name}[^\n]*\n(.*?)```"
@@ -238,7 +242,27 @@ def load_state(base: Path) -> Tuple[Optional[dict], List[str]]:
     for num, ph in (data.get("phases") or {}).items():
         if ph.get("status") not in PHASE_STATUSES:
             errors.append(f"state.json faz {num} status geçersiz: {ph.get('status')!r}")
+    if not errors:
+        targets = {int(p) for p in data.get("target_phases", [])}
+        for num, ph in data["phases"].items():
+            if (int(num) in targets) == (ph.get("status") == "NOT_IN_SCOPE"):
+                errors.append(f"state.json faz {num}: target_phases ile durum ({ph.get('status')}) çelişiyor")
+        if data.get("scope_fingerprint") != scope_fingerprint(data):
+            errors.append("state.json kapsam alanları (mode, target_phases, platforms, code_in_scope) elle değiştirilmiş. "
+                          "Kapsam yalnızca `rescope` ile (gerekçe ve kullanıcı onayıyla) değiştirilir.")
     return data, errors
+
+
+def scope_fingerprint(state: dict) -> str:
+    """Hash of the fields that decide what the script enforces; edited only through init/rescope."""
+    ctx = state.get("context", {})
+    scope = {
+        "mode": state.get("mode"),
+        "target_phases": sorted(int(p) for p in state.get("target_phases", [])),
+        "platforms": sorted(ctx.get("platforms", [])),
+        "code_in_scope": bool(ctx.get("code_in_scope")),
+    }
+    return hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
 
 
 def save_state(base: Path, state: dict) -> None:
@@ -270,7 +294,7 @@ def split_sections(text: str) -> Dict[str, str]:
                 current, level = tag.group(1), len(m.group(1))
                 sections.setdefault(current, [])
                 continue
-            if current is not None and len(m.group(1)) <= level:
+            if current is not None and (len(m.group(1)) <= level or SOURCES_HEADING_RE.match(line)):
                 current = None
         if current is not None:
             sections[current].append(line)
@@ -318,7 +342,7 @@ def find_placeholders(text: str) -> List[str]:
 
 
 SEPARATOR_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
-EMPTY_CELL_VALUES = ("", "-", "—", "?", "...", "…")
+EMPTY_CELL_VALUES = ("", "-", "--", "---", "—", "–", "?", "...", "…")
 
 
 def split_cells(line: str) -> List[str]:
@@ -339,8 +363,10 @@ def clean_cell(cell: str) -> str:
     return re.sub(r"\s+", " ", c).strip()
 
 
-def iter_table_rows(text: str):
+def iter_table_rows(text: str, with_width: bool = False):
     """Yield (line_no, cells) for the header and body rows of every GFM table.
+
+    With with_width=True yields (line_no, cells, header_width) instead.
 
     A table is recognised by its separator row (`| --- | --- |` or `--- | ---`),
     so tables without a leading pipe are covered too. Fenced code is skipped.
@@ -357,18 +383,27 @@ def iter_table_rows(text: str):
     while i < len(lines):
         is_sep = not fenced[i] and "|" in lines[i] and SEPARATOR_RE.match(lines[i])
         if is_sep and "|" in lines[i - 1] and not fenced[i - 1]:
-            yield i, split_cells(lines[i - 1])
+            header = split_cells(lines[i - 1])
+            yield (i, header, len(header)) if with_width else (i, header)
             j = i + 1
             while j < len(lines) and not fenced[j] and "|" in lines[j] and lines[j].strip():
-                yield j + 1, split_cells(lines[j])
+                cells = split_cells(lines[j])
+                yield (j + 1, cells, len(header)) if with_width else (j + 1, cells)
                 j += 1
             i = j
         else:
             i += 1
 
 
+def _is_empty_cell(cell: str) -> bool:
+    v = re.sub(r"&nbsp;|[\u200b\u200c\u200d\u2060\ufeff\u00a0*_~`]", "", cell).strip()
+    return v in EMPTY_CELL_VALUES
+
+
 def find_empty_table_cells(text: str) -> List[int]:
-    return [no for no, cells in iter_table_rows(text) if any(c in EMPTY_CELL_VALUES for c in cells)]
+    """Rows with an empty/filler cell, or fewer cells than the header (GFM renders those as empty)."""
+    return [no for no, cells, width in iter_table_rows(text, with_width=True)
+            if len(cells) < width or any(_is_empty_cell(c) for c in cells)]
 
 
 def parse_kv_blocks(text: str, name: str) -> List[Dict[str, str]]:
@@ -400,9 +435,18 @@ def _num(kv: Dict[str, str], key: str) -> Optional[float]:
     elif raw.count(".") > 1:
         raw = raw.replace(".", "")             # 1.357.000
     try:
-        return float(raw)
+        val = float(raw)
     except ValueError:
         return None
+    return val if math.isfinite(val) else None
+
+
+def _ambiguous_number(raw: Optional[str]) -> bool:
+    """'1.200' or '1,357': one separator followed by exactly three digits is 1200 in TR/EU and 1.2 in EN."""
+    if not raw:
+        return False
+    r = re.sub(r"[%\s\u00a0₺$€£]", "", raw)
+    return bool(re.fullmatch(r"-?[1-9]\d{0,2}[.,]\d{3}", r))
 
 
 def _close(a: float, b: float) -> bool:
@@ -414,18 +458,29 @@ def _close(a: float, b: float) -> bool:
 # --------------------------------------------------------------------------
 # Special checks
 # --------------------------------------------------------------------------
-HYPOTHETICAL_RE = re.compile(
-    r"(?:"
-    # aorist + question particle: kullanır mısın(ız), öder misiniz, alır mıydınız, ister misin
-    r"\b(?:kullan|öde|al|satın al|abone ol|indir|yükle|dene|tavsiye ed|öner|iste|tercih ed|seç|geç)\w*?(?:ır|ir|ur|ür|ar|er|r)\s+m[ıiuü]"
-    # conditional past: öderdiniz, kullanırdınız, alırdın
-    r"|\b(?:kullan|öde|al|abone ol|indir|dene|tercih ed)\w*?(?:ır|ir|ur|ür|ar|er|r)d[ıiuü](?:n|m|k)"
-    # future + question particle: kullanacak mısın
-    r"|\b\w+(?:acak|ecek)\s+m[ıiuü]"
-    r"|\b(?:would|will) you\b|\bhow much would\b"
-    r")",
-    re.IGNORECASE,
-)
+# Mom Test: questions about hypothetical/future behaviour are banned.
+# Turkish "would you / will you" = aorist or future verb + question particle with a
+# 2nd-person suffix (kullanır mısınız, verir misiniz, alır mıydınız, kullanacak mısın).
+# The suffix requirement keeps plural nouns (kullanıcılar mı) and nouns ending in
+# -acak/-ecek (yiyecek mi) out; past tense (kullandın mı) has no aorist -r.
+_P2 = r"m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y?d[ıiuü]n(?:[ıiuü]z)?|y[ıi]z)\b"
+_AORIST = r"\w+?(?:[ıiuü]r|(?<!l)[ae]r)"
+_VALUE_STEMS = r"(?:kullan|öde|satın al|abone ol|indir|yükle|dene|tavsiye ed|öner|tercih ed|para ver|yara)"
+HYPOTHETICAL_PATTERNS = [
+    re.compile(r"\b" + _AORIST + r"\s+" + _P2, re.IGNORECASE),                     # verir misiniz
+    re.compile(r"\b\w+(?:acak|ecek)\s+" + _P2, re.IGNORECASE),                       # kullanacak mısın
+    re.compile(r"\b" + _VALUE_STEMS + r"\w*?(?<!l[ae])r\s+m[ıiuü]\b", re.IGNORECASE),               # işinize yarar mı
+    re.compile(r"\b" + _VALUE_STEMS + r"\w*?(?<!l[ae])rd[ıiuü](?:n[ıiuü]z|n|m|k)\b", re.IGNORECASE),  # öderdiniz
+    re.compile(r"\bhazır\s+m[ıi](?:s[ıi]n(?:[ıi]z)?)\b", re.IGNORECASE),            # ödemeye hazır mısınız
+    re.compile(r"\b(?:would|will) you\b|\bhow much would\b", re.IGNORECASE),
+]
+# Polite requests are fine in an interview: "anlatır mısınız?", "gösterir misiniz?", "örnek verir misiniz?"
+_POLITE_RE = re.compile(r"\b(?:anlat|göster|açıkla|paylaş|hatırla|tarif ed|tekrarla|örnek ver)\w*\s+m[ıiuü]", re.IGNORECASE)
+
+
+def is_hypothetical(question: str) -> bool:
+    q = _POLITE_RE.sub(" ", question)
+    return any(p.search(q) for p in HYPOTHETICAL_PATTERNS)
 
 
 def _is_question(text: str) -> bool:
@@ -443,7 +498,7 @@ def check_mom_test(section: str) -> List[str]:
     unique = {_normalize_line(q) for q in questions}
     if len(unique) < 8:
         return [f"[EB-1.3] En az 8 farklı soru gerekli; numara/ek dışında aynı olanlar tek sayılır (farklı: {len(unique)})"]
-    hypothetical = [q for q in questions if HYPOTHETICAL_RE.search(q)]
+    hypothetical = [q for q in questions if is_hypothetical(q)]
     if hypothetical:
         return [f"[EB-1.3] Varsayımsal/gelecek sorusu yasak (Mom Test): {hypothetical[0].strip()[:80]}"]
     return []
@@ -468,6 +523,10 @@ def check_economics(text: str) -> Tuple[List[str], bool]:
     verdict = (kv.get("UNIT_ECONOMICS_VERDICT") or "").upper()
     if verdict not in ("VIABLE", "NOT_VIABLE"):
         errors.append("[EB-2.3] UNIT_ECONOMICS_VERDICT VIABLE veya NOT_VIABLE olmalı")
+    ambiguous = [k for k, v in kv.items() if _ambiguous_number(v) and k not in ("MODEL_TYPE", "CURRENCY")]
+    if ambiguous:
+        return [f"[EB-2.3] Belirsiz sayı ({', '.join(f'{k}: {kv[k]}' for k in ambiguous)}): '1.200' hem 1200 hem 1,2 okunabilir. "
+                "Binlik ayırıcı kullanma (1200 veya 1200,00) ya da ondalığı açık yaz (1,20)."], False
     model = (kv.get("MODEL_TYPE") or "").lower()
     if not model:
         errors.append("[EB-2.3] MODEL_TYPE zorunlu (subscription, one_time, ads, hybrid)")
@@ -498,6 +557,8 @@ def check_economics(text: str) -> Tuple[List[str], bool]:
                 errors.append(f"[EB-2.3] {key} 0-1 arası oran olmalı")
         if price <= 0 or periods <= 0:
             errors.append("[EB-2.3] PRICE_GROSS ve EXPECTED_PAID_PERIODS pozitif olmalı")
+        if var < 0:
+            errors.append("[EB-2.3] VARIABLE_COST_PER_PERIOD negatif olamaz")
         if errors:
             return errors, False
         net_period = price / (1 + vat) * (1 - fee) * (1 - refund) - var
@@ -552,6 +613,8 @@ def check_economics(text: str) -> Tuple[List[str], bool]:
 
 
 PREAUDIT_STATUS_RE = re.compile(r"^(PASS|FAIL|PLANNED|N/A)\b", re.IGNORECASE)
+PREAUDIT_NEGATIVE_RE = re.compile(r"\b(?:FAIL\w*|BAŞARISIZ|BASARISIZ|KALDI|NOT PASS|NO PASS|GEÇMEDİ|GECMEDI)\b", re.IGNORECASE)
+NEGATIVE_MARKS = ("✗", "✘", "❌", "×", "⛔", "🔴")
 
 
 def check_store_preaudit(section: str) -> List[str]:
@@ -559,15 +622,15 @@ def check_store_preaudit(section: str) -> List[str]:
     fails = 0
     for _no, cells in iter_table_rows(section):
         cleaned = [clean_cell(c) for c in cells]
-        if any(re.match(r"^FAIL\b", c, re.IGNORECASE) for c in cleaned):
+        if any(PREAUDIT_NEGATIVE_RE.search(c) for c in cleaned[1:]) or any(m in c for c in cells[1:] for m in NEGATIVE_MARKS):
             fails += 1
-        if any(PREAUDIT_STATUS_RE.match(c) for c in cleaned[1:]):
+        elif any(PREAUDIT_STATUS_RE.match(c) for c in cleaned[1:]):
             ids.add(cleaned[0].lower())
     errors = []
     if len(ids) < 30:
-        errors.append(f"[EB-6.4] Ön denetimde durum sütunlu en az 30 farklı madde gerekli, bulunan: {len(ids)}")
+        errors.append(f"[EB-6.4] Ön denetimde durum sütunlu (PASS/PLANNED/N/A) en az 30 farklı madde gerekli, bulunan: {len(ids)}")
     if fails:
-        errors.append(f"[EB-6.4] Ön denetimde {fails} FAIL madde var; düzeltilmeden geçilemez.")
+        errors.append(f"[EB-6.4] Ön denetimde {fails} FAIL/başarısız madde var; düzeltilmeden geçilemez.")
     return errors
 
 
@@ -786,7 +849,9 @@ def check_closed_phase(base: Path, p: int, state: dict) -> List[str]:
     ph = state.get("phases", {}).get(str(p), {})
     st = ph.get("status")
     blocked = st == "BLOCKED_EXTERNAL"
-    errs, _ = check_phase(base, p, state, skip_evidence=blocked)
+    errs, decision = check_phase(base, p, state, skip_evidence=blocked)
+    if decision and len(errs) == 1 and ph.get("decision_accepted"):
+        errs = []  # NOT_VIABLE accepted by the user (recorded in history by mark --user-decision)
     ids = list(PHASES[p]["sections"])
     errs += check_audit(base, f"phase-{p}", ids, phase_deps(base, p), allow_partial=blocked)
     if ph.get("fingerprint") != phase_fingerprint(base, p):
@@ -810,8 +875,8 @@ def check_gate(base: Path, gate: str, state: dict, with_audit: bool) -> Tuple[Li
     hand-edited state.json gets through.
     """
     errors: List[str] = []
-    targets = [int(p) for p in state.get("target_phases", [])]
     phases = state.get("phases", {})
+    targets = sorted(int(p) for p, ph in phases.items() if ph.get("status") != "NOT_IN_SCOPE")
     partial = False
     if gate == "a":
         need = [p for p in GATE_A_PHASES if p in targets]
@@ -827,8 +892,11 @@ def check_gate(base: Path, gate: str, state: dict, with_audit: bool) -> Tuple[Li
             deps = [d for p in need for d in phase_deps(base, p)]
             errors.extend(check_audit(base, "gate-a", GATE_RUBRIC["a"], deps))
     elif gate == "final":
-        if state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS":
-            errors.append("Final: full_v1 modunda gate_a_status PASS değil")
+        if state.get("mode") == "full_v1":
+            if state.get("gate_a_status") != "PASS":
+                errors.append("Final: full_v1 modunda gate_a_status PASS değil")
+            gate_deps = [d for p in GATE_A_PHASES if p in targets for d in phase_deps(base, p)]
+            errors.extend(f"[Gate A] {e}" for e in check_audit(base, "gate-a", GATE_RUBRIC["a"], gate_deps))
         for p in targets:
             st = phases.get(str(p), {}).get("status")
             if st == "BLOCKED_EXTERNAL":
@@ -847,17 +915,47 @@ def check_gate(base: Path, gate: str, state: dict, with_audit: bool) -> Tuple[Li
 
 def next_step(state: dict) -> Optional[str]:
     """The next thing to do, honouring Gate A in full_v1."""
+    phases = state["phases"]
     open_phases = [p for p in state["target_phases"]
-                   if state["phases"][str(p)]["status"] not in ("VERIFIED_PASS", "BLOCKED_EXTERNAL")]
-    gate_a_due = (state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS"
-                  and all(state["phases"][str(p)]["status"] == "VERIFIED_PASS" for p in GATE_A_PHASES))
+                   if phases[str(p)]["status"] not in ("VERIFIED_PASS", "BLOCKED_EXTERNAL")]
+    need_a = [p for p in GATE_A_PHASES if p in state["target_phases"]]
+    gate_a_due = (state.get("mode") == "full_v1" and state.get("gate_a_status") != "PASS" and need_a
+                  and all(phases[str(p)]["status"] == "VERIFIED_PASS" for p in need_a))
     if gate_a_due and (not open_phases or open_phases[0] >= 5):
         return "Gate A (denetçi GA-1…GA-4 → audits/gate-a.md → mark --gate a)"
     if open_phases:
-        return f"Faz {open_phases[0]}"
-    if state.get("final_audit_status") not in ("PASS", "PARTIAL"):
+        p = open_phases[0]
+        st = phases[str(p)]["status"]
+        if st in ("BLOCKED_LOOP_LIMIT", "BLOCKED_DECISION"):
+            return f"Faz {p} {st}: kullanıcı kararı gerekli (karardan sonra mark --phase {p} --user-decision \"...\")"
+        return f"Faz {p}"
+    blocked = [p for p in state["target_phases"] if phases[str(p)]["status"] == "BLOCKED_EXTERNAL"]
+    if state.get("final_audit_status") != "PASS" and not (state.get("final_audit_status") == "PARTIAL" and blocked):
         return "final çapraz denetim (check --gate final --with-audit, ardından mark --gate final)"
     return None
+
+
+def invalidate_gates(state: dict, phase: int) -> List[str]:
+    """A phase that changes status after a gate passed makes that gate stale."""
+    notes = []
+    if phase in GATE_A_PHASES and state.get("gate_a_status") not in ("PENDING", None):
+        state["gate_a_status"] = "PENDING"
+        notes.append("Gate A yeniden PENDING (Faz 1-4'te değişiklik): yeniden denetle ve mark --gate a")
+    if state.get("final_audit_status") not in ("PENDING", None):
+        state["final_audit_status"] = "PENDING"
+        notes.append("Final yeniden PENDING: teslimden önce yeniden denetle ve mark --gate final")
+    return notes
+
+
+def audit_verdict(base: Path, target: str) -> Optional[str]:
+    path = audit_path(base, target)
+    if not path.exists():
+        return None
+    m = re.search(r"GENEL KARAR\s*:\s*([A-Z_]+)", re.sub(r"[*_]", "", path.read_text(encoding="utf-8")), re.IGNORECASE)
+    return m.group(1).upper() if m else None
+
+
+GATE_A_PRECONDITION = "full_v1 modunda Gate A PASS olmadan"
 
 
 # --------------------------------------------------------------------------
@@ -925,6 +1023,7 @@ def cmd_init(args) -> int:
             for p in PHASES
         },
     }
+    state["scope_fingerprint"] = scope_fingerprint(state)
     save_state(base, state)
     print(f"PASS: {base / 'state.json'} oluşturuldu (mod={args.mode}, fazlar={targets}).")
     return EXIT_PASS
@@ -952,11 +1051,11 @@ def cmd_check(args) -> int:
             return EXIT_BLOCKED
         return _report(not errors, f"gate {args.gate}", errors)
     phase = int(args.phase)
-    errors, decision = check_phase(base, phase, state)
+    errors, decision = check_phase(base, phase, state, skip_evidence=args.pending_human)
     errors = s_errors + errors
     if args.with_audit and not errors:
         ids = list(PHASES[phase]["sections"].keys())
-        errors.extend(check_audit(base, f"phase-{phase}", ids, phase_deps(base, phase)))
+        errors.extend(check_audit(base, f"phase-{phase}", ids, phase_deps(base, phase), allow_partial=args.pending_human))
     return _report(not errors, f"faz {phase}", errors, blocked=decision and len(errors) == 1)
 
 
@@ -985,6 +1084,7 @@ def cmd_mark(args) -> int:
     ph = state["phases"].get(phase)
     if ph is None or ph["status"] == "NOT_IN_SCOPE":
         return _report(False, f"faz {phase}", ["Faz hedef kapsamda değil (state.target_phases)"])
+    ids = list(PHASES[int(phase)]["sections"].keys())
 
     if args.blocked:
         if len(args.blocked.strip()) < 20:
@@ -992,10 +1092,13 @@ def cmd_mark(args) -> int:
         if ph["status"] in ("VERIFIED_PASS", "BLOCKED_LOOP_LIMIT", "BLOCKED_DECISION"):
             return _report(False, f"faz {phase}", [
                 f"Durum {ph['status']}: --blocked ile değiştirilemez (döngü sınırı ve kullanıcı kararı insan adımı sayılmaz)"])
+        if state.get("mode") == "full_v1" and int(phase) in GATE_A_PHASES:
+            return _report(False, f"faz {phase}", [
+                "full_v1 modunda Faz 1-4 BLOCKED_EXTERNAL olamaz (Gate A hepsini VERIFIED_PASS ister). Bu fazlar plan "
+                "çıktısıdır: gerçek görüşme gibi insan adımlarını artefaktta UNVERIFIED/plan olarak yaz ve fazı normal kapat."])
         # Everything except the human step must already be done: full artifact
         # checks (only command evidence may wait) and a fresh audit with no FAIL.
         errors, _ = check_phase(base, int(phase), state, skip_evidence=True)
-        ids = list(PHASES[int(phase)]["sections"].keys())
         if not errors:
             errors = check_audit(base, f"phase-{phase}", ids, phase_deps(base, int(phase)), allow_partial=True)
         if errors:
@@ -1004,24 +1107,60 @@ def cmd_mark(args) -> int:
         ph["status"] = "BLOCKED_EXTERNAL"
         ph["open_gaps"] = [f"İNSAN ADIMI: {args.blocked.strip()}"]
         ph["history"].append({"at": _now_iso(), "result": "BLOCKED_EXTERNAL", "reason": args.blocked.strip()})
+        notes = invalidate_gates(state, int(phase))
         save_state(base, state)
         print(f"BLOCKED: faz {phase} BLOCKED_EXTERNAL olarak işaretlendi")
+        for n in notes:
+            print(f"  ! {n}")
         return EXIT_BLOCKED
 
+    if ph["status"] in ("BLOCKED_LOOP_LIMIT", "BLOCKED_DECISION"):
+        if not args.user_decision or len(args.user_decision.strip()) < 20:
+            return _report(False, f"faz {phase}", [
+                f"Durum {ph['status']}: kullanıcı kararı gerekli. Kullanıcıya seçenekleri sun; kararından sonra "
+                f"`mark --phase {phase} --user-decision \"<kullanıcının kararı, en az 20 karakter>\"` çalıştır."])
+        if ph["status"] == "BLOCKED_DECISION":
+            ph["decision_accepted"] = True
+        ph["history"].append({"at": _now_iso(), "result": "USER_DECISION", "from": ph["status"],
+                              "reason": args.user_decision.strip()})
+        ph["attempts"] = 0
+        ph["status"] = "FAILED_REMEDIATING"
+    elif args.user_decision:
+        return _report(False, f"faz {phase}", ["--user-decision yalnızca BLOCKED_LOOP_LIMIT veya BLOCKED_DECISION durumunda kullanılır"])
+
+    if audit_verdict(base, f"phase-{phase}") == "PARTIAL":
+        save_state(base, state)
+        return _report(False, f"faz {phase}", [
+            "Denetim PARTIAL: yalnızca insan adımı kaldıysa `mark --phase N --blocked \"<insan adımı>\"` kullan; "
+            "eksik yazılım/belge işi varsa denetçi FAIL yazmalı. Deneme sayılmadı."])
     errors, decision = check_phase(base, int(phase), state)
+    if errors and all(e.startswith(GATE_A_PRECONDITION) for e in errors):
+        save_state(base, state)
+        return _report(False, f"faz {phase}", errors + ["Deneme sayılmadı: önce Gate A'yı geçir (status)."])
+    # A NOT_VIABLE result the user explicitly accepted (mark --user-decision) is not an error any more.
+    decision_ok = bool(ph.get("decision_accepted") and decision and len(errors) == 1)
+    if decision_ok:
+        errors = []
     if not errors:
-        ids = list(PHASES[int(phase)]["sections"].keys())
-        errors.extend(check_audit(base, f"phase-{phase}", ids, phase_deps(base, int(phase))))
+        errors = check_audit(base, f"phase-{phase}", ids, phase_deps(base, int(phase)))
     ph["attempts"] += 1
     if not errors:
         ph["status"] = "VERIFIED_PASS"
         ph["fingerprint"] = phase_fingerprint(base, int(phase))
         ph["open_gaps"] = []
-        ph["history"].append({"at": _now_iso(), "result": "VERIFIED_PASS", "attempt": ph["attempts"]})
+        if decision_ok:
+            ph["decision_accepted"] = True
+        entry = {"at": _now_iso(), "result": "VERIFIED_PASS", "attempt": ph["attempts"]}
+        if decision_ok:
+            entry["note"] = "NOT_VIABLE sonucu kullanıcı kararıyla kabul edildi"
+        ph["history"].append(entry)
+        notes = invalidate_gates(state, int(phase))
         nxt = [p for p in state["target_phases"] if state["phases"][str(p)]["status"] not in ("VERIFIED_PASS", "BLOCKED_EXTERNAL")]
         state["current_phase"] = nxt[0] if nxt else None
         save_state(base, state)
-        print(f"PASS: faz {phase} VERIFIED_PASS (deneme {ph['attempts']})")
+        print(f"PASS: faz {phase} VERIFIED_PASS (deneme {ph['attempts']})" + (" — kullanıcı kararıyla" if decision_ok else ""))
+        for n in notes:
+            print(f"  ! {n}")
         return EXIT_PASS
 
     ph["open_gaps"] = errors
@@ -1040,6 +1179,35 @@ def cmd_mark(args) -> int:
     if result == "BLOCKED_LOOP_LIMIT":
         errors = errors + [f"{MAX_ATTEMPTS} deneme sınırına ulaşıldı: kök neden raporu ve kullanıcı kararı gerekli"]
     return _report(False, f"faz {phase} → {result}", errors, blocked=blocked)
+
+
+def cmd_rescope(args) -> int:
+    """Change the enforced scope explicitly (after the user agreed); logged in scope_history."""
+    base = Path(args.dir)
+    state, s_errors = load_state(base)
+    if state is None:
+        return _report(False, "rescope", s_errors)
+    if len(args.reason.strip()) < 20:
+        return _report(False, "rescope", ["--reason en az 20 karakter olmalı (kullanıcının onayı ve gerekçe)"])
+    targets = parse_phases(args.phases) if args.phases else [int(p) for p in state["target_phases"]]
+    if state["mode"] == "full_v1" and any(p >= 5 for p in targets) and not set(GATE_A_PHASES) <= set(targets):
+        return _report(False, "rescope", ["full_v1 modunda Faz 5+ hedefleniyorsa Faz 1-4 de hedefte olmalı"])
+    before = {"target_phases": state["target_phases"], "code_in_scope": state["context"].get("code_in_scope")}
+    for num, ph in state["phases"].items():
+        if int(num) in targets and ph["status"] == "NOT_IN_SCOPE":
+            ph["status"] = "PENDING"
+        elif int(num) not in targets:
+            ph["status"] = "NOT_IN_SCOPE"
+    state["target_phases"] = targets
+    if args.code is not None:
+        state["context"]["code_in_scope"] = args.code
+    state["final_audit_status"] = "PENDING"
+    state.setdefault("scope_history", []).append({"at": _now_iso(), "before": before, "reason": args.reason.strip(),
+                                                  "after": {"target_phases": targets, "code_in_scope": state["context"].get("code_in_scope")}})
+    state["scope_fingerprint"] = scope_fingerprint(state)
+    save_state(base, state)
+    print(f"PASS: kapsam güncellendi (fazlar={targets}, kod={state['context'].get('code_in_scope')}); final yeniden PENDING")
+    return EXIT_PASS
 
 
 def cmd_status(args) -> int:
@@ -1090,16 +1258,25 @@ def build_parser() -> argparse.ArgumentParser:
         g.add_argument("--gate", choices=("a", "final"))
         if name == "check":
             c.add_argument("--with-audit", action="store_true", help="Bağımsız denetim raporunu da doğrula")
+            c.add_argument("--pending-human", action="store_true",
+                           help="Yalnızca insan adımı kaldıysa: komut kanıtını atla, denetimde PARTIAL'a izin ver")
         else:
             c.add_argument("--blocked", help="Fazı BLOCKED_EXTERNAL yap (yalnızca insan adımı kaldıysa)")
+            c.add_argument("--user-decision", help="BLOCKED_LOOP_LIMIT/BLOCKED_DECISION sonrası kullanıcının kararı")
 
     sub.add_parser("status", help="Durum ve sıradaki adım")
+
+    r = sub.add_parser("rescope", help="Kapsamı (hedef fazlar, kod) kullanıcı onayıyla değiştir")
+    r.add_argument("--phases", help="Yeni hedef fazlar, ör. 1-6")
+    r.add_argument("--code", dest="code", action="store_true", default=None)
+    r.add_argument("--no-code", dest="code", action="store_false")
+    r.add_argument("--reason", required=True, help="Kullanıcının onayı ve gerekçe")
     return p
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    commands = ("init", "check", "mark", "status")
+    commands = ("init", "check", "mark", "status", "rescope")
     # Backward compatibility (v1): `[--dir D] --phase N|gate-a|all` without a subcommand.
     if "--phase" in argv and not any(a in commands for a in argv):
         k = argv.index("--phase")
@@ -1119,7 +1296,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd is None:
         build_parser().print_help()
         return EXIT_FAIL
-    return {"init": cmd_init, "check": cmd_check, "mark": cmd_mark, "status": cmd_status}[args.cmd](args)
+    return {"init": cmd_init, "check": cmd_check, "mark": cmd_mark, "status": cmd_status,
+            "rescope": cmd_rescope}[args.cmd](args)
 
 
 if __name__ == "__main__":

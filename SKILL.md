@@ -98,20 +98,22 @@ Kitap, makale ve rapor kütüphanesi: [references/06-library.md](references/06-l
 [4 DENETİM]  eb-independent-auditor'ı çağır (faz, rubrik, mutlak yollar).
              Denetçinin döndürdüğü raporu DEĞİŞTİRMEDEN audits/phase-N.md dosyasına yaz.
              GENEL KARAR FAIL → zorunlu düzeltme listesini uzman ajana ver, [2]'ye dön.
+             GENEL KARAR PARTIAL → yalnızca insan adımı kaldı: §6 (mark --blocked). Düz mark çalıştırma.
 [5 KAYIT  ]  <EB> mark --phase N
              PASS → sıradaki adım için <EB> status (full_v1'de Faz 4'ten sonra Gate A gelir).
              FAIL → eksikler state.json'a yazıldı; [2]'ye dön.
              BLOCKED (çıkış kodu 2) → §6.
 ```
 
-- Denetçi raporu her zaman artefakttan **sonra** yazılmalıdır; artefakt değişirse eski rapor geçersizdir (betik dosya zamanlarını karşılaştırır). `mark`, artefakt ve kanıtın parmak izini (sha256) kaydeder. Gate A ve final, kapanmış her fazın kendi denetimini ve parmak izini yeniden denetler: kapanmış bir fazı düzelttiysen o fazı yeniden denetlet ve yeniden `mark` et.
+- Denetçi raporu her zaman artefakttan **sonra** yazılmalıdır; artefakt değişirse eski rapor geçersizdir (betik dosya zamanlarını karşılaştırır). `mark`, artefakt ve kanıtın parmak izini (sha256) kaydeder. Gate A ve final, kapanmış her fazın kendi denetimini ve parmak izini yeniden denetler: kapanmış bir fazı düzelttiysen o fazı yeniden denetlet ve yeniden `mark` et. Yeniden `mark` geçmiş kapıları geçersiz kılar (Faz 1–4 → Gate A, her faz → final `PENDING` olur); `<EB> status` sıradaki kapıyı gösterir.
 - Kod kapsamdaysa (`--code`): build, lint ve testleri gerçekten çalıştır. Her komutu `evidence/phase-N.md` içine `$ komut` satırı, kısaltılmış çıktı ve `EXIT_CODE: n` satırıyla yaz. Çalıştıramadığın komutu "geçti" diye yazma: neden çalışmadığını yaz ve gerekiyorsa `BLOCKED_EXTERNAL` kullan.
 
 ## 6. Döngü sınırı ve engeller
 
-- **Deneme sınırı:** Bir faz `mark` ile 5 kez başarısız olursa betik onu `BLOCKED_LOOP_LIMIT` yapar. Aynı yöntemi değiştirmeden tekrar etme. 3. başarısızlıktan sonra kök nedeni analiz et (ör. ürün/ekonomi çelişkisi, eksik girdi). 5'te dur ve kullanıcıya kök neden raporu sun.
-- **Kullanıcı kararı (`BLOCKED_DECISION`):** Ör. dürüst varsayımlarla LTV/CAC < 3 çıktı. Rakamları zorlama. 2–3 somut seçenek sun (fiyat/dönem, edinme kanalı, kapsam, projeyi durdurma) ve kullanıcının kararını bekle.
-- **Dış engel (`BLOCKED_EXTERNAL`):** Yalnızca insanın yapabileceği adımlar (geliştirici hesabı kimlik doğrulaması, gerçek cihaz testi, hukuk müşaviri onayı, mağaza gönderimi). Önce o faza ait tüm yazılım ve belge işini bitir ve fazı denetlet; denetçi insan adımı bekleyen maddeleri `PARTIAL`, gerisini `PASS` yazar (`FAIL` olmamalı). Sonra `<EB> mark --phase N --blocked "<insanın yapacağı adım>"`. Betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve güncel denetimi şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` veya `VERIFIED_PASS` durumundaki bir faz bu yolla değiştirilemez.
+- **Deneme sınırı:** Bir faz `mark` ile 5 kez başarısız olursa betik onu `BLOCKED_LOOP_LIMIT` yapar. Aynı yöntemi değiştirmeden tekrar etme. 3. başarısızlıktan sonra kök nedeni analiz et (ör. ürün/ekonomi çelişkisi, eksik girdi). 5'te dur ve kullanıcıya kök neden raporu sun. Betik bu durumda düz `mark`'ı reddeder; kullanıcı karar verdikten sonra `<EB> mark --phase N --user-decision "<kullanıcının kararı>"` çalıştır (karar geçmişe yazılır, deneme sayacı sıfırlanır).
+- **Kullanıcı kararı (`BLOCKED_DECISION`):** Ör. dürüst varsayımlarla LTV/CAC < 3 çıktı. Rakamları zorlama. 2–3 somut seçenek sun (fiyat/dönem, edinme kanalı, kapsam, projeyi durdurma) ve kullanıcının kararını bekle. Kullanıcı modeli değiştirirse artefakt güncellenir; `NOT_VIABLE` sonucunu bilerek kabul edip devam etmek isterse `<EB> mark --phase 2 --user-decision "<karar>"` fazı bu kararla kapatır. Kararı asla kendin verme.
+- **Kapsam değişikliği:** Hedef fazlar ve kodun kapsamda olup olmadığı yalnızca kullanıcının onayıyla ve `<EB> rescope --phases <…> [--code|--no-code] --reason "<onay ve gerekçe>"` ile değişir. `state.json`'daki kapsam alanlarını elle düzenleme; betik bunu yakalar.
+- **Dış engel (`BLOCKED_EXTERNAL`; `full_v1`'de Faz 1–4 plan çıktısıdır ve engelli kapatılamaz):** Yalnızca insanın yapabileceği adımlar (geliştirici hesabı kimlik doğrulaması, gerçek cihaz testi, hukuk müşaviri onayı, mağaza gönderimi). Önce o faza ait tüm yazılım ve belge işini bitir ve fazı denetlet; denetçi insan adımı bekleyen maddeleri `PARTIAL`, gerisini `PASS` yazar (`FAIL` olmamalı). Sonra `<EB> mark --phase N --blocked "<insanın yapacağı adım>"`. Betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve güncel denetimi şart koşar. Denetçi bu durumu `<EB> check --phase N --pending-human` ile doğrular. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` veya `VERIFIED_PASS` durumundaki bir faz bu yolla değiştirilemez.
 - Engel bağımsız işleri durdurmaz: engellenmeyen fazlara devam et.
 
 ## 7. Gate A ve final çapraz denetim

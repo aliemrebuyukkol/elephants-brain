@@ -53,7 +53,7 @@
 
 ## 6. Faz 4: Erişilebilirlik (WCAG 2.2, EAA) ✔
 
-- **Yasal çerçeve:** Avrupa Erişilebilirlik Yasası (Direktif 2019/882) 28 Haziran 2025'ten itibaren uygulanıyor. Kapsam ürün türüne değil hizmete bağlıdır: md. 2(2) listesindeki hizmetler (e-ticaret, tüketici bankacılığı, e-kitap, yolcu taşımacılığı, elektronik iletişim vb.) mobil uygulama üzerinden sunuluyorsa uygulama da kapsamdadır. Hizmet sunan mikro işletmeler (10 kişiden az çalışan ve yıllık ciro ≤ 2 milyon €) muaftır (md. 4(5)). Geçiş hükümleri 2030'a kadar sürer. EAA kapsam dışı olsa bile WCAG 2.2 AA bu skill'in kalite hedefidir. Diğer pazarlarda yerel yükümlülükleri kontrol et ⏱.
+- **Yasal çerçeve:** Avrupa Erişilebilirlik Yasası (Direktif 2019/882) 28 Haziran 2025'ten itibaren uygulanıyor. Kapsam ürün türüne değil hizmete bağlıdır: md. 2(2) listesindeki hizmetler (e-ticaret, tüketici bankacılığı, e-kitap, yolcu taşımacılığı, elektronik iletişim vb.) mobil uygulama üzerinden sunuluyorsa uygulama da kapsamdadır. Hizmet sunan mikro işletmeler (10 kişiden az çalışan ve yıllık cirosu veya yıllık bilanço toplamı ≤ 2 milyon €; tanım md. 3(23)) muaftır (md. 4(5)). Geçiş hükümleri 2030'a kadar sürer. EAA kapsam dışı olsa bile WCAG 2.2 AA bu skill'in kalite hedefidir. Diğer pazarlarda yerel yükümlülükleri kontrol et ⏱.
 - **Mobilde kritik WCAG 2.2 kriterleri:**
 
 | Kriter | Seviye | Mobil uygulama |

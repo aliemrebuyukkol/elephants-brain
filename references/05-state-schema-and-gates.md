@@ -26,7 +26,7 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
 
 ## 2. state.json şeması
 
-`verify_gate.py init` oluşturur. Elle düzenlemen gerekirse yalnızca `context` alanını güncelle; faz durumlarını yalnızca `mark` değiştirir. `mark`, fazı kapatırken artefakt ve kanıtın sha256 parmak izini kaydeder. Gate A ve final, kapanmış her fazı (artefakt kontrolleri, o fazın kendi denetim raporu ve parmak izi) yeniden denetler; elle yazılmış bir `VERIFIED_PASS` veya `mark` sonrası değişen bir artefakt kapıdan geçmez. `--platforms` yalnızca `ios` ve/veya `android` alır. `full_v1` modunda Faz 5+ hedefleniyorsa Faz 1–4 de hedefte olmalıdır.
+`verify_gate.py init` oluşturur. Elle düzenlemen gerekirse yalnızca `context` alanını güncelle; faz durumlarını yalnızca `mark` değiştirir. `mark`, fazı kapatırken artefakt ve kanıtın sha256 parmak izini kaydeder. Gate A ve final, kapanmış her fazı (artefakt kontrolleri, o fazın kendi denetim raporu ve parmak izi) yeniden denetler; elle yazılmış bir `VERIFIED_PASS` veya `mark` sonrası değişen bir artefakt kapıdan geçmez. `--platforms` yalnızca `ios` ve/veya `android` alır. `full_v1` modunda Faz 5+ hedefleniyorsa Faz 1–4 de hedefte olmalıdır. Kapsam alanları (`mode`, `target_phases`, `context.platforms`, `context.code_in_scope`) `scope_fingerprint` ile korunur; elle değiştirilirse her komut FAIL verir. Kapsam yalnızca `rescope` ile (kullanıcı onayı ve gerekçeyle, `scope_history`'ye yazılarak) değişir. Bir faz yeniden `mark` edilince geçmiş kapılar `PENDING` olur.
 
 ```json
 {
@@ -115,7 +115,9 @@ Kurallar:
 - Sayılar `89.50`, `89,50`, `1.357,90` veya `1,357.90` biçiminde yazılabilir; para birimi simgesi yok sayılır.
 - `UNIT_ECONOMICS_VERDICT: VIABLE` yalnızca betiğin **kendi yeniden hesapladığı** LTV/CAC ≥ 3.0 ve `PESSIMISTIC_LTV_CAC_RATIO ≥ 1.0` ise kabul edilir. Beyan edilen değerler yalnızca tutarlılık için ±%5 toleransla karşılaştırılır; tolerans eşiği aşmak için kullanılamaz. Kötümser oran temel orandan yüksek olamaz.
 - `NOT_VIABLE` dürüst bir sonuçtur. Betik `BLOCKED_DECISION` (çıkış kodu 2) döndürür ve kullanıcıdan karar istenir. Oranı tutturmak için varsayımları gerekçesiz iyileştirmek yasaktır. Denetçi, varsayım değişikliklerini kaynakla karşılaştırır.
-- `MODEL_TYPE` abonelikse (veya blokta herhangi bir abonelik alanı varsa) altı abonelik alanının hepsi sayısal olarak zorunludur; `LTV_METHOD` bunun yerine geçmez.
+- `MODEL_TYPE` abonelikse (veya blokta herhangi bir abonelik alanı varsa) altı abonelik alanının hepsi sayısal olarak zorunludur; `LTV_METHOD` bunun yerine geçmez. `VARIABLE_COST_PER_PERIOD`, `CPI` ve `CAC` negatif olamaz; `nan`/`inf` sayı sayılmaz.
+- `1.200` veya `1,357` gibi tek ayırıcının ardından tam üç rakam gelen sayılar belirsizdir (1200 mü 1,2 mi?) ve reddedilir: binlik ayırıcı kullanma.
+- Kullanıcı `NOT_VIABLE` sonucunu bilerek kabul ederse orkestratör `mark --phase 2 --user-decision "<karar>"` çalıştırır; karar geçmişe yazılır ve faz bu kararla kapanır.
 - Abonelik dışı modellerde (reklam, tek seferlik) abonelik girdileri yerine `LTV_METHOD:` satırıyla hesap yöntemini açıkla. Betik bu durumda CAC ve oran aritmetiğini denetler; LTV'nin doğruluğunu denetçi değerlendirir.
 - Yalnızca organik edinim planlanıyorsa: `CPI: 0`, `CAC: 0`, `ORGANIC_ONLY_JUSTIFICATION:` ve `PESSIMISTIC_NET_LTV:` zorunludur. `VIABLE` için net LTV ve kötümser net LTV pozitif olmalıdır.
 
@@ -172,7 +174,7 @@ ZORUNLU DÜZELTME LİSTESİ:
 
 Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satırı** (ilk hücrede yalnızca o kimlik) ve o satırda `PASS`; hiçbir satırda `FAIL` veya `PARTIAL` olmaması; raporun artefakt ve kanıt dosyalarından daha yeni olması. Kalın yazım (`**PASS**`) kabul edilir.
 
-`PARTIAL` yalnızca `mark --phase N --blocked` için kullanılır: yazılım ve belge işi eksiksiz, kalan tek şey insan adımıysa denetçi o maddeleri `PARTIAL` ve `GENEL KARAR: PARTIAL` yazar. Bu durumda betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve raporda hiç `FAIL` olmamasını şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` ve `VERIFIED_PASS` durumları `--blocked` ile değiştirilemez.
+`PARTIAL` yalnızca `mark --phase N --blocked` için kullanılır (`full_v1`'de Faz 1–4 engelli kapatılamaz). Denetçi bu durumu `check --phase N --pending-human` ile doğrular. PARTIAL bir denetimle düz `mark` reddedilir ve deneme sayılmaz: yazılım ve belge işi eksiksiz, kalan tek şey insan adımıysa denetçi o maddeleri `PARTIAL` ve `GENEL KARAR: PARTIAL` yazar. Bu durumda betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve raporda hiç `FAIL` olmamasını şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` ve `VERIFIED_PASS` durumları `--blocked` ile değiştirilemez.
 
 ## 7. Faz rubrikleri
 
@@ -278,7 +280,7 @@ Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satı
 | --- | --- | --- |
 | 0 | PASS | Sonraki adıma geçer |
 | 1 | FAIL | Eksik listesini uzman ajana verir, döngüye döner |
-| 2 | BLOCKED / PARTIAL | `BLOCKED_DECISION` → kullanıcıya seçenek sunar; `BLOCKED_LOOP_LIMIT` → kök neden raporu; `BLOCKED_EXTERNAL`/PARTIAL → insan adımlarını raporlar |
+| 2 | BLOCKED / PARTIAL | `BLOCKED_DECISION` → kullanıcıya seçenek sunar; `BLOCKED_LOOP_LIMIT` → kök neden raporu; ikisinde de kullanıcının kararından sonra `mark --user-decision`; `BLOCKED_EXTERNAL`/PARTIAL → insan adımlarını raporlar |
 
 Komutlar:
 
@@ -288,6 +290,9 @@ python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase N 
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --gate a|final [--with-audit]
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N            # VERIFIED_PASS yazabilen tek komut
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N --blocked "insanın yapacağı adım"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N --user-decision "kullanıcının kararı"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase N --pending-human [--with-audit]
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" rescope --phases 1-6 [--code|--no-code] --reason "kullanıcı onayı ve gerekçe"
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --gate a|final
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" status
 ```
