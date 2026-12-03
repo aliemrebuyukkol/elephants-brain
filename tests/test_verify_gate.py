@@ -242,7 +242,11 @@ class TestArtifacts(Base):
                   "Sizce böyle bir uygulama faydalı olur mu?", "Bu özellik hayatınızı kolaylaştırır mı?",
                   "Gelecekte böyle bir uygulamaya ihtiyacınız olacak mı?", "Uygulamayı arkadaşlarınızla paylaşır mısınız?",
                   "Bu uygulamayı arkadaşlarınıza gösterir misiniz?", "Böyle bir özelliği bekler misiniz?",
-                  "Bu fiyat size makul gelir mi?", "İster misiniz?", "Rakipten bize geçer misiniz?"):
+                  "Bu fiyat size makul gelir mi?", "İster misiniz?", "Rakipten bize geçer misiniz?",
+                  "Bu uygulama için ödeme yapar mısınız?", "Böyle bir uygulamayla ilgilenir misiniz?",
+                  "Bu hizmete ayda 50 TL verir misiniz?", "Premium sürüme yükseltir misiniz?", "Ödemeye hazır olur musunuz?",
+                  "Böyle bir uygulamaya ayda ne kadar ödersiniz?", "Hangi özellikleri görmek istersiniz?",
+                  "Hangi özellik olsa uygulamayı kullanırsınız?", "Kaç arkadaşınıza önerirsiniz?"):
             self.assertTrue(vg.is_hypothetical(q), q)
 
     def test_mom_test_does_not_flag_honest_questions(self):
@@ -256,7 +260,9 @@ class TestArtifacts(Base):
                 "Ne demek istediğinizi açar mısınız?", "Kullandığınız uygulamayı söyleyebilir misiniz?",
                 "Son faturanızı kontrol edebilir misiniz?", "Harcama notlarınıza birlikte bakar mısınız?",
                 "O günü detaylandırır mısınız?", "Ekran görüntüsünü atar mısınız?", "Deneyiminizi paylaşır mısınız?",
-                "Kullandığınız uygulamayı gösterir misiniz?", "Bu sorun ayda kaç kez olur?"]:
+                "Kullandığınız uygulamayı gösterir misiniz?", "Bu sorun ayda kaç kez olur?",
+                "Böyle bir durumu en son ne zaman yaşadınız, anlatır mısınız?", "Son ödemeyi nasıl yaptığınızı gösterir misiniz?",
+                "Ödeme yaparken en son ne sorun yaşadınız?"]:
             self.assertFalse(vg.is_hypothetical(q), q)
 
     def test_bold_na_in_mandatory_section_fails(self):
@@ -283,6 +289,15 @@ class TestArtifacts(Base):
                      "Uygulanamaz durumlar şunlardır: a", "N/A olarak işaretlenen satır yoktur."):
             self.assertIsNone(vg.NA_RE.match(text), text)
         self.assertTrue(vg.NA_RE.match("**N/A** Rakip yok"))
+        for na in ("N/A\n\nRakip analizi bu proje için uygulanamaz çünkü pazar yeni ve doğrudan rakip yok; dolaylı çözüm de yok.",
+                   "Uygulanamaz çünkü pazar yeni ve doğrudan rakip yok; dolaylı çözümler de yok sayılabilir, bu yüzden boş."):
+            self.write(1, make_artifact(1, {"EB-1.4": na}))
+            self.assertIn("N/A olamaz", self.check(1)[1], na)
+
+    def test_na_on_its_own_line_in_allowed_section(self):
+        self.init(mode="targeted")
+        self.write(3, make_artifact(3, {"EB-3.6": "N/A\n\nÜrün kurumsal bir iç araçtır; oyunlaştırma çalışan üzerinde baskı yaratır ve iş hedefiyle çelişir."}))
+        self.assertEqual(self.check(3)[0], 0, self.check(3)[1])
 
     def test_short_rows_and_filler_cells_are_empty(self):
         table = ("| Ekran | Yükleniyor | Boş | Hata |\n| --- | --- | --- | --- |\n| Ana | İskelet |\n"
@@ -500,6 +515,20 @@ class TestPreauditAndEvidence(Base):
             self.assertEqual(self.check(6)[0], 0, ev)
         self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + rows + "\n| X40 | Manifest | FAIL | eksik |"}))
         self.assertIn("(X40)", self.check(6)[1])
+
+    def test_preaudit_header_variants_and_legend(self):
+        body = "\n".join(f"| X{i:02d} | {'Başarısız ödeme akışı' if i == 7 else 'madde'} {i} | PASS | kanıt {i} |" for i in range(1, 36))
+        for head in ("| Kimlik | Madde | Kontrol durumu | Kanıt |", "| Kimlik | Madde | Kontrol | Kanıt |"):
+            self.assertEqual(vg.check_store_preaudit(f"{head}\n| --- | --- | --- | --- |\n{body}"), [], head)
+        two = "\n".join(f"| X{i:02d} | m{i} | testler geçti | PASS |" for i in range(1, 36))
+        self.assertEqual(vg.check_store_preaudit("| Kimlik | Madde | Sonuç | Durum |\n| --- | --- | --- | --- |\n" + two), [])
+        std = "| Kimlik | Madde | Durum | Kanıt |\n| --- | --- | --- | --- |\n" + body
+        legend = "| Kod | Durum | Anlamı |\n| --- | --- | --- |\n| P | PASS | geçti |\n| F | FAIL | kaldı |\n| N | N/A | yok |\n\n"
+        self.assertEqual(vg.check_store_preaudit(legend + std), [])
+        category = "| Kimlik | Madde | Durum | Kanıt |\n| --- | --- | --- | --- |\n| Y1 | a | PASS | k |\n| Y2 | b | FAIL | k |\n| Y3 | c | N/A | k |\n\n"
+        self.assertIn("(Y2)", vg.check_store_preaudit(category + std)[0])
+        fixed = std.replace("| X03 | madde 3 | PASS |", "| X03 | madde 3 | PASS (önceki ❌ düzeltildi) |")
+        self.assertEqual(vg.check_store_preaudit(fixed), [])
 
     def test_evidence_commands_must_pair_with_exit_codes(self):
         self.init("--code", mode="targeted", phases="5")
@@ -815,6 +844,81 @@ class TestMarkAndGates(Base):
         self.assertEqual((h["before"]["mode"], h["after"]["mode"]), ("targeted", "audit_existing"))
         self.assertEqual(h["after"]["platforms"], ["android", "ios"])
         self.assertEqual(run("--dir", str(self.wd), "status")[0], 0)
+
+    def test_reopened_phase_needs_a_new_audit(self):
+        self.init("--platforms", "ios", mode="targeted", phases="5,6")
+        self.pass_phase(5)
+        self.pass_phase(6)
+        self.audit("final", vg.GATE_RUBRIC["final"])
+        self.assertEqual(self.mark("--gate", "final")[0], 0)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--platforms", "ios,android",
+                             "--reason", "Kullanıcı Android'i de kapsama ekledi")[0], 0)
+        code, out = self.mark("--phase", "5")
+        self.assertEqual(code, 1)
+        self.assertIn("yeniden açılmasından önce", out)
+        for p in (5, 6):
+            self.audit(f"phase-{p}", list(vg.PHASES[p]["sections"]))
+            self.assertEqual(self.mark("--phase", str(p))[0], 0)
+        self.assertIn("kapsam değişikliğinden", self.mark("--gate", "final")[1])
+        self.audit("final", vg.GATE_RUBRIC["final"])
+        self.assertEqual(self.mark("--gate", "final")[0], 0)
+
+    def test_switch_to_full_mode_reopens_out_of_order_phases(self):
+        self.init(mode="targeted", phases="1-5")
+        self.write(1, make_artifact(1))
+        self.audit("phase-1", list(vg.PHASES[1]["sections"]), verdict="PARTIAL", row_status={"EB-1.3": "PARTIAL"})
+        self.assertEqual(self.mark("--phase", "1", "--blocked", "Mom Test görüşmeleri insan tarafından yapılmalı")[0], 2)
+        self.pass_phase(5)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--mode", "full_v1", "--reason", "Kullanıcı tam yaşam döngüsünü istedi")[0], 0)
+        st = self.state()
+        self.assertEqual((st["phases"]["1"]["status"], st["phases"]["5"]["status"]), ("PENDING", "PENDING"))
+        self.assertIn("Sıradaki: Faz 1", run("--dir", str(self.wd), "status")[1])
+        self.write(5, make_artifact(5, {"EB-5.2": "Kısa."}))
+        self.audit("phase-5", list(vg.PHASES[5]["sections"]))
+        self.assertEqual(self.mark("--phase", "5")[0], 1)
+        self.assertEqual(self.state()["phases"]["5"]["attempts"], 0)  # Gate A precondition never costs an attempt
+
+    def test_accepted_not_viable_with_stale_audit_is_remediation(self):
+        self.init(mode="targeted", phases="2")
+        self.not_viable()
+        self.mark("--phase", "2")
+        art = self.wd / "artifacts" / vg.PHASES[2]["file"]
+        t = time.time() + 5
+        os.utime(art, (t, t))  # artifact touched after the audit (e.g. decision noted), numbers unchanged
+        code, out = self.mark("--phase", "2", "--accept-not-viable", "Kullanıcı bu rakamlarla bilerek devam dedi")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.state()["phases"]["2"]["status"], "FAILED_REMEDIATING")
+        p = self.wd / "audits" / "phase-2.md"
+        p.write_text(audit_text("phase-2", list(vg.PHASES[2]["sections"])), encoding="utf-8")
+        os.utime(p, (t + 5, t + 5))
+        self.assertEqual(self.mark("--phase", "2")[0], 0)
+
+    def test_tampered_scope_record_is_recovered_not_adopted(self):
+        self.init()
+        raw = (self.wd / "state.json").read_text(encoding="utf-8").replace("full_v1", "targeted")
+        (self.wd / "state.json").write_text(raw, encoding="utf-8")
+        out = run("--dir", str(self.wd), "status")[1]
+        self.assertIn("'full_v1'", out)
+        self.assertIn("--restore", out)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--adopt", "--reason", "Kullanıcı mevcut kapsamı onayladı")[0], 1)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--restore")[0], 0)
+        self.assertEqual(self.state()["mode"], "full_v1")
+        self.assertEqual(run("--dir", str(self.wd), "status")[0], 0)
+        st = self.state()
+        del st["scope_fingerprint"]
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--adopt", "--reason", "Kullanıcı mevcut kapsamı onayladı")[0], 1)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--restore")[0], 0)
+        self.assertFalse(self.state()["scope_history"][-1]["verified"])
+
+    def test_added_target_phase_shows_scope_diff(self):
+        self.init(mode="targeted", phases="6")
+        st = self.state()
+        st["target_phases"] = [6, 7]
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        out = run("--dir", str(self.wd), "status")[1]
+        self.assertIn("rescope --restore", out)
+        self.assertIn("target_phases", out)
 
     def test_legacy_state_without_scope_record(self):
         self.init(mode="targeted", phases="1")

@@ -73,7 +73,8 @@ tests/                           doğrulayıcı ve paket tutarlılığı testler
 - Yazılım ve belge işi bitmeden `--blocked` ile kapatılmaya çalışılan faz; döngü sınırına takılmış fazın "insan adımı" diye yeniden etiketlenmesi; kullanıcı kararı (`--user-decision`) olmadan döngü sınırından sonra devam.
 - Kullanıcının kabul etmediği `NOT_VIABLE` sonucu: `--user-decision` fazı kapatmaz; yalnızca `--accept-not-viable` kapatır ve bu kabul o andaki `eb-economics` rakamlarına bağlıdır (rakamlar değişirse geçersiz).
 - `state.json`'da elle değiştirilmiş kapsam (mod, hedef fazlar, kod kapsamı, platformlar). Kapsam yalnızca `rescope` ile değişir; yeni kapsam kayıtlı kapsamdan kurulur, önceki/sonraki değerler `scope_history`'ye yazılır ve elle yapılmış değişiklik `rescope` ile onaylanamaz (`rescope --restore`).
-- Yeniden `mark` edilen (geçen ya da kalan) fazdan sonra eskimiş Gate A/final durumu; `full_v1`'de Faz 1–4 kapanmadan Faz 5+.
+- Yeniden `mark` edilen (geçen ya da kalan) fazdan sonra eskimiş Gate A/final durumu; `full_v1`'de Faz 1–4 kapanmadan Faz 5+ (bu ön koşul deneme hakkı tüketmez).
+- Kapsam değişikliğiyle yeniden açılan fazın veya kapının eski kapsama göre yazılmış denetimle yeniden kapatılması.
 
 ## Geliştirme
 

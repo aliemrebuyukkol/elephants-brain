@@ -48,7 +48,15 @@ Gemini ile hazırlanan ilk taslak (v1.0.0) incelendi; bulunan eksikler bu sürü
   - Ön denetim yalnızca durum sütununu okuyor; kanıttaki "1320×2868", "kaldı", "başarısız olduğunda", "fail-safe" ve başlıktaki durum açıklaması artık FAIL sayılmıyor. Hata mesajı başarısız maddelerin kimliklerini veriyor.
   - Bölümü yalnızca adanmış `Kaynaklar ve varsayımlar` başlığı bitiriyor (`### Gelir kaynakları` artık bölümü kesmiyor). N/A işaretinden sonra ayırıcı zorunlu ("Uygulanamaz düzenlemeler tabloda…" normal içerik).
   - `full_v1`'de Faz 1–4 için PARTIAL denetim artık reddedilecek `--blocked` yolunu önermiyor.
-- 82 birim testi.
+- Dördüncü bağımsız inceleme (21 ajan) üçüncü turun bütün bulgularını kapalı buldu; 10 yeni bulgu doğruladı, hepsi düzeltildi:
+  - Kapsam değişikliğiyle yeniden açılan faz, eski kapsama göre yazılmış denetimle yeniden kapanamıyor (`reopened_at`); Gate A ve final denetimi de son kapsam değişikliğinden yeni olmalı (`scope_changed_at`). Platform değişikliği Faz 1 ve 2'yi de (mağaza yorumları, mağaza komisyonu) yeniden açıyor.
+  - `full_v1`'e geçiş, Gate A sırası dışında kapanmış Faz 5+ fazlarını ve engelli Faz 1–4'ü yeniden açıyor; `status` engelli bir Faz 1–4'ü gösteriyor; Gate A ön koşulu hiçbir zaman deneme hakkı tüketmiyor.
+  - `scope` kaydı elle değiştirilmişse kayıtlı kapsam özetten kurtarılıyor ve `--restore` ona dönüyor; `--adopt` yalnızca kaydı hiç olmayan eski dosyada çalışıyor. Hedef faz eklenince hata mesajı kapsam farkını ve `--restore` yolunu gösteriyor.
+  - Kabul edilmiş `NOT_VIABLE` sonrası tek bir denetim hatası artık yanlışlıkla `BLOCKED_DECISION` sayılmıyor.
+  - Mom Test: "ödeme yapar mısınız", "50 TL verir misiniz", "ilgilenir misiniz", "yükseltir misiniz", "hazır olur musunuz", "böyle bir … ne kadar ödersiniz", "hangi özellikleri istersiniz", "kaç arkadaşınıza önerirsiniz" yakalanıyor.
+  - N/A: tek başına `N/A` satırı, `N/A (…)` ve `Uygulanamaz çünkü …` yeniden N/A sayılıyor (zorunlu bölümde FAIL, izinli bölümde gerekçe kontrolü).
+  - Ön denetim: "Kontrol durumu" gibi başlıklar tanınıyor, `Durum` sütunu `Sonuç`'tan önce geliyor, başlıksız tabloda yalnızca salt durum değeri olan hücre okunuyor, durum açıklama tablosu madde sayılmıyor, "PASS (önceki ❌ düzeltildi)" PASS.
+- 89 birim testi.
 
 ### İçerik doğruluğu (2026-12-03 tarihinde resmi kaynaklarla kontrol edildi)
 
