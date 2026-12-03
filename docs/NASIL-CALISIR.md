@@ -37,21 +37,19 @@ Flutter, React Native, KMP ve yerel (Swift/Kotlin) projelerle çalışır.
 ## Büyük resim: 8 faz ve 2 kapı
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph K["Kodlama öncesi"]
-        F1["Faz 1<br/>Keşif ve MVP"] --> F2["Faz 2 ⏱<br/>Ekonomi ve fiyat"]
-        F2 --> F3["Faz 3<br/>Mekanik ve tutunma"]
-        F3 --> F4["Faz 4<br/>Tasarım, erişilebilirlik"]
+        direction LR
+        F1["Faz 1<br/>Keşif ve MVP"] --> F2["Faz 2 ⏱<br/>Ekonomi ve fiyat"] --> F3["Faz 3<br/>Mekanik ve tutunma"] --> F4["Faz 4<br/>Tasarım, erişilebilirlik"]
     end
-    F4 --> GA{{"Gate A<br/>tutarlılık kapısı"}}
+    GA{{"Gate A — tutarlılık kapısı"}}
     subgraph T["Teslimat"]
-        F5["Faz 5 ⏱<br/>Mimari, güvenlik, hukuk"] --> F6["Faz 6 ⏱<br/>QA ve mağaza ön denetimi"]
-        F6 --> F7["Faz 7 ⏱<br/>Beta, yayın, ASO"]
-        F7 --> F8["Faz 8<br/>LiveOps"]
+        direction LR
+        F5["Faz 5 ⏱<br/>Mimari, güvenlik, hukuk"] --> F6["Faz 6 ⏱<br/>QA ve mağaza ön denetimi"] --> F7["Faz 7 ⏱<br/>Beta, yayın, ASO"] --> F8["Faz 8<br/>LiveOps"]
     end
-    GA --> F5
-    F8 --> FC{{"Final<br/>çapraz denetim"}}
-    F8 -. "canlı veri" .-> F1
+    FC{{"Final — çapraz denetim"}}
+    K --> GA --> T --> FC
+    T -. "canlı veri keşfe döner" .-> K
 ```
 
 - **⏱** işaretli fazlarda mağaza ücretleri, SDK son tarihleri ve yasal tarihler çalışma anında resmi kaynaktan yeniden doğrulanır. Artefakta `Doğrulama tarihi:` yazılmazsa veya tarih 180 günden eskiyse faz geçmez.
