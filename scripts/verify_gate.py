@@ -558,7 +558,12 @@ _INTENT_STEMS = (r"(?:kullan|öde|satın al|al|abone ol|üye ol|kaydol|indir|yü
 # Strong hypothetical cues: "böyle bir … olsa", "sizce", "gelecekte"; polite verbs after them stay free.
 _STRONG_CUE = r"(?:sizce|böyle bir|gelecekte|ileride|olsa(?:ydı)?|varsayalım|diyelim ki)"
 _POLITE_VERB = r"(?:anlat|göster|açıkla|bahsed|paylaş|söyle|detaylandır|hatırla|tarif|örnek ver|aç)"
-_AOR_2P = r"\w+?(?<!yo)r(?:\s+" + r"m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y?d[ıiuü]n(?:[ıiuü]z)?|y[ıi]z)\b" + r"|s[ıiuü]n(?:[ıiuü]z)?\b|d[ıiuü]n(?:[ıiuü]z)?\b)"
+# 2nd-person aorist with the personal ending ("ödersiniz", "kullanırsın"); the particle form
+# ("… verir misiniz") is left to the intent-verb branch, since after a cue it is often a polite request.
+_AOR_2P = r"\w+?(?<!yo)rs[ıiuü]n(?:[ıiuü]z)?\b"
+# Polite requests built from noun + light verb ("örnek verir misiniz", "yardımcı olur musunuz").
+_POLITE_PHRASE_RE = re.compile(r"\b(?:örnek|tarif|yardımcı|bilgi|detay|açıklama)\w*\s+(?:ver|ed|ol|yap)\w*\s+m[ıiuü]\w*",
+                               re.IGNORECASE)
 # Hypothetical cue + third-person evaluation: "Sizce böyle bir uygulama faydalı olur mu?"
 _HYPO_CUE = r"(?:sizce|böyle bir|bu (?:uygulama|özellik|ürün|fiyat|hizmet|çözüm)\w*|gelecekte|ileride|olsa(?:ydı)?)"
 _EVAL_VERBS = r"(?:olur|olacak|gelir|yarar|kolaylaştırır|çözer|ister|işe yarar)"
@@ -572,8 +577,8 @@ HYPOTHETICAL_PATTERNS = [
     re.compile(r"\b(?:arkadaş|çevre|başkalar|tanıdık)\w*\b[^?]*?\b(?:paylaş|göster|öner|tavsiye ed)\w*?(?<!yo)r\s+"
                + _P2, re.IGNORECASE),                                                               # arkadaşlarınıza önerir misiniz
     re.compile(r"\b" + _STRONG_CUE + r"\b[^?]*?\b(?!" + _POLITE_VERB + r")" + _AOR_2P, re.IGNORECASE),  # böyle bir … ödersiniz
-    re.compile(r"(?:\bödeme|\bpara|\bücret|\babonelik|\d+(?:[.,]\d+)?\s*(?:TL|₺|\$|€|USD|EUR|dolar|lira))\w*\s+(?:\w+\s+)?"
-               r"(?:yap|ver|öde|al)\w*?r\s+" + _P2, re.IGNORECASE),                                       # 50 TL verir misiniz
+    re.compile(r"(?:\b(?:ödeme|para|ücret|abonelik)(?:[sy]?[ıiuü]|[sy]?[ae]|l[ae]r[ıi]?)?|\d+(?:[.,]\d+)?\s*(?:TL|₺|\$|€|USD|EUR|dolar|lira))"
+               r"\s+(?:(?!örnek|bilgi|detay)\w+\s+)?(?:yap|ver|öde|al)\w*?r\s+" + _P2, re.IGNORECASE),                                       # 50 TL verir misiniz
     re.compile(r"\b(?:iste|öner|tavsiye ed)\w*?(?<!yo)rs[ıiuü]n(?:[ıiuü]z)?\b", re.IGNORECASE),       # hangi özellikleri istersiniz
     re.compile(r"\b(?:would|will) you\b|\bhow much would\b", re.IGNORECASE),
 ]
@@ -581,6 +586,7 @@ HYPOTHETICAL_PATTERNS = [
 
 def is_hypothetical(question: str) -> bool:
     q = question.replace("İ", "i").replace("I", "ı")  # Turkish casing; re.IGNORECASE does not map İ→i
+    q = _POLITE_PHRASE_RE.sub(" ", q)
     return any(p.search(q) for p in HYPOTHETICAL_PATTERNS)
 
 
@@ -721,6 +727,8 @@ PREAUDIT_NEGATIVE_RE = re.compile(r"^(?:(?:durum|status)\s*:\s*)?(?:FAIL\w*|BAŞ
 NEGATIVE_MARKS = ("✗", "✘", "❌", "⛔", "🔴")
 # Status column: a "Durum"/"Status" header wins over "Sonuç"/"Result".
 STATUS_HEADER_PRIMARY = re.compile(r"\b(?:durum\w*|status)\b", re.IGNORECASE)
+CHECKLIST_HEADER_RE = re.compile(r"\b(?:madde\w*|kanıt\w*|item|evidence|kontrol\w*)\b", re.IGNORECASE)
+CHECKLIST_ID_RE = re.compile(r"^[A-Z]{1,3}-?\d{1,3}$")
 LEGEND_HEADER_RE = re.compile(r"\b(?:anlam\w*|açıklama\w*|meaning|legend|lejant)\b", re.IGNORECASE)
 STATUS_HEADER_SECONDARY = re.compile(r"\b(?:sonuç\w*|results?)\b", re.IGNORECASE)
 # Without a status header, only a cell that is *just* a status value counts (never prose).
@@ -773,7 +781,9 @@ def check_store_preaudit(section: str) -> List[str]:
             statuses.append((clean_cell(cells[0]) if cells else "?", cell))
         values = [clean_cell(c).upper() or c.strip() for _, c in statuses]
         legend_header = any(LEGEND_HEADER_RE.search(h) for h in heads)
-        if legend_header and 3 <= len(rows) <= 5 and len(set(values)) == len(values):
+        checklist_like = (any(CHECKLIST_HEADER_RE.search(h) for h in heads)
+                          or any(CHECKLIST_ID_RE.match(rid) for rid, _ in statuses))
+        if legend_header and not checklist_like and 3 <= len(rows) <= 5 and len(set(values)) == len(values):
             continue  # a status legend (PASS / FAIL / PLANNED / N/A explained), not checklist items
         for rid, cell in statuses:
             if _status_cell_negative(cell):
@@ -962,6 +972,10 @@ def audit_path(base: Path, target: str) -> Path:
     return base / "audits" / f"{target}.md"
 
 
+# File mtimes come from a coarse kernel clock that can trail time.time() by a few ms.
+MTIME_SLACK = 0.05
+
+
 def audit_floor(state: Optional[dict], target: str) -> float:
     """An audit must be newer than the phase's reopen (phase-N) or the last scope change (gates)."""
     if not state:
@@ -1000,7 +1014,7 @@ def check_audit(base: Path, target: str, required_ids: List[str], newer_than: Li
     for dep in newer_than:
         if dep.exists() and dep.stat().st_mtime > a_mtime + 1:
             errors.append(f"{path.name}: denetim {dep.name} dosyasından eski; yeniden denetle")
-    if a_mtime <= audit_floor(state, target):
+    if a_mtime < audit_floor(state, target) - MTIME_SLACK:
         errors.append(f"{path.name}: denetim kapsam değişikliğinden / fazın yeniden açılmasından önce yazılmış; "
                       "artefaktı yeni kapsama göre güncelle ve yeniden denetle")
     return errors
@@ -1187,8 +1201,15 @@ def cmd_init(args) -> int:
         print("FAIL: full_v1 modunda Faz 5+ hedefleniyorsa Faz 1-4 de hedefte olmalı (Gate A için). "
               "Yalnızca belirli fazlar için --mode targeted kullan.")
         return EXIT_FAIL
+    previous = None
+    if (base / "state.json").exists():
+        try:
+            previous = json.loads((base / "state.json").read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            previous = {"unreadable": True}
     for sub in ("artifacts", "audits", "evidence"):
         (base / sub).mkdir(parents=True, exist_ok=True)
+    now = time.time()
     state = {
         "schema_version": SCHEMA_VERSION,
         "project_name": args.project,
@@ -1215,11 +1236,18 @@ def cmd_init(args) -> int:
                 "attempts": 0,
                 "open_gaps": [],
                 "history": [],
+                "reopened_at": now,  # audits already in audits/ (e.g. before init --force) do not count
             }
             for p in PHASES
         },
+        "scope_changed_at": now,
     }
     sign_scope(state)
+    if previous is not None:
+        old_history = previous.get("scope_history") if isinstance(previous.get("scope_history"), list) else []
+        state["scope_history"] = old_history + [{
+            "at": _now_iso(), "action": "reinit", "before": previous.get("scope") if isinstance(previous, dict) else None,
+            "after": state["scope"], "reason": "init --force: tüm fazlar ve kapılar yeniden doğrulanır"}]
     save_state(base, state)
     print(f"PASS: {base / 'state.json'} oluşturuldu (mod={args.mode}, fazlar={targets}).")
     return EXIT_PASS
@@ -1248,6 +1276,9 @@ def cmd_check(args) -> int:
         return _report(not errors, f"gate {args.gate}", errors)
     phase = int(args.phase)
     errors, decision = check_phase(base, phase, state, skip_evidence=args.pending_human)
+    if state and not_viable_accepted(base, state["phases"].get(str(phase), {}), errors, decision):
+        print("  (NOT_VIABLE sonucu kullanıcı tarafından bu rakamlarla kabul edildi)")
+        errors, decision = [], False
     errors = s_errors + errors
     if args.with_audit and not errors:
         ids = list(PHASES[phase]["sections"].keys())
@@ -1420,12 +1451,15 @@ def _apply_targets(state: dict, targets: List[int]) -> None:
 
 
 def _reopen(state: dict, phases, why: str) -> List[int]:
+    """Every affected phase gets an audit floor, whatever its status or scope (an audit written
+    before the change must not close it later); closed target phases also go back to PENDING."""
     reopened = []
+    now = time.time()
     for p in phases:
         ph = state["phases"][str(p)]
+        ph["reopened_at"] = now  # audit_floor: the old audit no longer counts
         if ph["status"] in CLOSED:
             ph["status"], ph["attempts"] = "PENDING", 0
-            ph["reopened_at"] = time.time()  # the old audit no longer counts (audit_floor)
             ph.pop("fingerprint", None)
             ph["history"].append({"at": _now_iso(), "result": "REOPENED", "reason": why})
             reopened.append(p)
@@ -1509,13 +1543,13 @@ def cmd_rescope(args) -> int:
     reopened: List[int] = []
     if new["mode"] == "full_v1" and stored["mode"] != "full_v1":
         # Phases 5+ closed without Gate A ordering, and phases 1-4 that may not stay blocked in full_v1.
-        reopened += _reopen(state, [p for p in new["target_phases"]
+        reopened += _reopen(state, [p for p in PHASES
                                     if p >= 5 or state["phases"][str(p)]["status"] == "BLOCKED_EXTERNAL"],
                             "full_v1 moduna geçildi (Gate A sırası)")
     if new["platforms"] != stored["platforms"]:
-        reopened += _reopen(state, [p for p in PLATFORM_DEPENDENT_PHASES if p in new["target_phases"]], "platform kapsamı değişti")
+        reopened += _reopen(state, list(PLATFORM_DEPENDENT_PHASES), "platform kapsamı değişti")
     if new["code_in_scope"] and not stored["code_in_scope"]:
-        reopened += _reopen(state, [p for p in new["target_phases"] if PHASES[p].get("evidence")], "kod kapsama alındı")
+        reopened += _reopen(state, [p for p in PHASES if PHASES[p].get("evidence")], "kod kapsama alındı")
     state["gate_a_status"] = "PENDING"
     state["final_audit_status"] = "PENDING"
     state["scope_changed_at"] = time.time()  # gate audits written before this no longer count

@@ -262,7 +262,10 @@ class TestArtifacts(Base):
                 "O günü detaylandırır mısınız?", "Ekran görüntüsünü atar mısınız?", "Deneyiminizi paylaşır mısınız?",
                 "Kullandığınız uygulamayı gösterir misiniz?", "Bu sorun ayda kaç kez olur?",
                 "Böyle bir durumu en son ne zaman yaşadınız, anlatır mısınız?", "Son ödemeyi nasıl yaptığınızı gösterir misiniz?",
-                "Ödeme yaparken en son ne sorun yaşadınız?"]:
+                "Ödeme yaparken en son ne sorun yaşadınız?", "Böyle bir hizmete daha önce para verdiniz mi?",
+                "Böyle bir hatayı en son ne zaman gördünüz?", "Sizce o gün neden bu kararı verdiniz?",
+                "Böyle bir hizmetten haberdar mısınız?", "Böyle bir durumda örnek verir misiniz?",
+                "Sizce bu konuda yardımcı olur musunuz?", "Ödemelerinizden örnek verir misiniz?"]:
             self.assertFalse(vg.is_hypothetical(q), q)
 
     def test_bold_na_in_mandatory_section_fails(self):
@@ -527,6 +530,9 @@ class TestPreauditAndEvidence(Base):
         self.assertEqual(vg.check_store_preaudit(legend + std), [])
         category = "| Kimlik | Madde | Durum | Kanıt |\n| --- | --- | --- | --- |\n| Y1 | a | PASS | k |\n| Y2 | b | FAIL | k |\n| Y3 | c | N/A | k |\n\n"
         self.assertIn("(Y2)", vg.check_store_preaudit(category + std)[0])
+        grouped = "| Kimlik | Madde | Durum | Kanıt / Açıklama |\n| --- | --- | --- | --- |\n" + "\n".join(
+            f"| C{i:02d} | ortak {i} | {st} | not {i} |" for i, st in enumerate(("FAIL", "PASS", "N/A", "PLANNED"), 1))
+        self.assertIn("(C01)", vg.check_store_preaudit(grouped + "\n\n" + std)[0])
         fixed = std.replace("| X03 | madde 3 | PASS |", "| X03 | madde 3 | PASS (önceki ❌ düzeltildi) |")
         self.assertEqual(vg.check_store_preaudit(fixed), [])
 
@@ -851,6 +857,7 @@ class TestMarkAndGates(Base):
         self.pass_phase(6)
         self.audit("final", vg.GATE_RUBRIC["final"])
         self.assertEqual(self.mark("--gate", "final")[0], 0)
+        time.sleep(0.2)  # audits older than the reopen by more than MTIME_SLACK
         self.assertEqual(run("--dir", str(self.wd), "rescope", "--platforms", "ios,android",
                              "--reason", "Kullanıcı Android'i de kapsama ekledi")[0], 0)
         code, out = self.mark("--phase", "5")
@@ -862,6 +869,37 @@ class TestMarkAndGates(Base):
         self.assertIn("kapsam değişikliğinden", self.mark("--gate", "final")[1])
         self.audit("final", vg.GATE_RUBRIC["final"])
         self.assertEqual(self.mark("--gate", "final")[0], 0)
+
+    def test_scope_change_floors_unclosed_and_parked_phases(self):
+        self.init("--platforms", "ios", mode="targeted", phases="4-6")
+        for p in (4, 5, 6):
+            self.pass_phase(p)
+        reason = "Kullanıcı kapsamı bu şekilde güncelledi"
+        run("--dir", str(self.wd), "rescope", "--phases", "4-5", "--reason", reason)  # phase 6 parked
+        self.write(5, make_artifact(5).replace("Mimari", "Mimari (taslak)", 1))
+        self.audit("phase-5", list(vg.PHASES[5]["sections"]))  # audited, not yet marked
+        time.sleep(0.2)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--platforms", "ios,android", "--reason", reason)[0], 0)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--phases", "4-6", "--reason", reason)[0], 0)
+        for p in (5, 6):
+            self.assertIn("yeniden açılmasından önce", self.mark("--phase", str(p))[1], p)
+
+    def test_init_force_requires_fresh_audits(self):
+        self.init(mode="targeted", phases="1")
+        self.pass_phase(1)
+        time.sleep(0.2)
+        code, out = run("--dir", str(self.wd), "init", "--project", "Test", "--mode", "targeted", "--phases", "1",
+                        "--platforms", "ios", "--force")
+        self.assertEqual(code, 0, out)
+        self.assertIn("yeniden açılmasından önce", self.mark("--phase", "1")[1])
+        self.assertEqual(self.state()["scope_history"][-1]["action"], "reinit")
+
+    def test_check_honours_accepted_not_viable(self):
+        self.init(mode="targeted", phases="2")
+        self.not_viable()
+        self.mark("--phase", "2")
+        self.assertEqual(self.mark("--phase", "2", "--accept-not-viable", "Kullanıcı bu rakamlarla bilerek devam dedi")[0], 0)
+        self.assertEqual(self.check(2, "--with-audit")[0], 0, self.check(2, "--with-audit")[1])
 
     def test_switch_to_full_mode_reopens_out_of_order_phases(self):
         self.init(mode="targeted", phases="1-5")

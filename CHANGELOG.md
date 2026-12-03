@@ -56,7 +56,14 @@ Gemini ile hazırlanan ilk taslak (v1.0.0) incelendi; bulunan eksikler bu sürü
   - Mom Test: "ödeme yapar mısınız", "50 TL verir misiniz", "ilgilenir misiniz", "yükseltir misiniz", "hazır olur musunuz", "böyle bir … ne kadar ödersiniz", "hangi özellikleri istersiniz", "kaç arkadaşınıza önerirsiniz" yakalanıyor.
   - N/A: tek başına `N/A` satırı, `N/A (…)` ve `Uygulanamaz çünkü …` yeniden N/A sayılıyor (zorunlu bölümde FAIL, izinli bölümde gerekçe kontrolü).
   - Ön denetim: "Kontrol durumu" gibi başlıklar tanınıyor, `Durum` sütunu `Sonuç`'tan önce geliyor, başlıksız tabloda yalnızca salt durum değeri olan hücre okunuyor, durum açıklama tablosu madde sayılmıyor, "PASS (önceki ❌ düzeltildi)" PASS.
-- 89 birim testi.
+- Beşinci bağımsız inceleme (12 ajan) dördüncü turun bütün bulgularını kapalı buldu; 6 yeni bulgu doğruladı, hepsi düzeltildi:
+  - Kapsam değişikliğinin denetim tabanı yalnızca kapanmış fazlara değil, etkilenen her faza konuyor (denetlenmiş ama `mark` edilmemiş, düzeltilmekte olan veya o sırada kapsam dışında bekleyen fazlar dahil).
+  - `init --force` eski denetimlerin yeniden sayılmasına izin vermiyor ve önceki kapsamı geçmişe yazıyor.
+  - `check`, kullanıcının kabul ettiği `NOT_VIABLE` sonucunu `mark` ve kapılar gibi değerlendiriyor (denetçi artık yanlış BLOCKED görmüyor).
+  - Dördüncü turda eklenen Mom Test dalı geçmiş zaman sorularını ("verdiniz mi?", "gördünüz?") ve isim + hafif fiil kibar istekleri ("örnek verir misiniz?", "yardımcı olur musunuz?") yanlışlıkla işaretliyordu; düzeltildi.
+  - Durum açıklama tablosu atlaması, madde/kanıt sütunlu ya da madde kimlikli (C01…) gerçek kontrol tablolarını artık atlamıyor; böylece FAIL gizlenemiyor.
+  - Dosya zaman damgası ile saat arasındaki milisaniyelik farka 50 ms tolerans eklendi (CI'da kararsız test riskine karşı).
+- 92 birim testi.
 
 ### İçerik doğruluğu (2026-12-03 tarihinde resmi kaynaklarla kontrol edildi)
 
