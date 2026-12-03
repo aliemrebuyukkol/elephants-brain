@@ -51,7 +51,7 @@ Gereksinim: Python 3.9+ (yalnızca standart kütüphane).
 SKILL.md                         orkestratör talimatları
 agents/                          5 uzman alt ajan (denetçi salt okunur)
 references/01–06                 faz bilgisi (2026-12-03 doğrulanmış anlık görüntü), rubrikler, kütüphane
-scripts/verify_gate.py           deterministik kapı doğrulayıcı (init/check/mark/status)
+scripts/verify_gate.py           deterministik kapı doğrulayıcı (init/check/mark/status/rescope)
 tests/                           doğrulayıcı ve paket tutarlılığı testleri
 .claude-plugin/                  plugin.json + marketplace.json (eklenti kökü = depo kökü)
 ```
@@ -61,17 +61,19 @@ tests/                           doğrulayıcı ve paket tutarlılığı testler
 - Eksik veya yüzeysel rubrik bölümleri, izin verilmeyen `N/A`, kısa gerekçeli `N/A`.
 - TODO/TBD/Lorem ipsum ve benzeri yer tutucular, boş tablo hücreleri.
 - Bölümler arasında kopyalanmış paragraflar (aynı jenerik metni her bölüme yapıştırmak).
-- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır; tablo içindeki sorular da sayılır) veya varsayımsal/gelecek sorusu ("kullanır mısınız?", "para verir misiniz?", "ne kadar öderdiniz?", "kullanacak mısın?", "ödemeye hazır mısınız?", "işinize yarar mı?"). Kibar istekler ("anlatır mısınız?") ve geçmiş zaman soruları serbesttir. Türkçe çekim zengin olduğu için desen her biçimi yakalayamaz ve nadiren yanlış alarm verebilir; kalanı denetçi değerlendirir.
+- Mom Test'te 8'den az **farklı** soru (yalnızca numarası değişen sorular tek sayılır; tablo içindeki sorular da sayılır) veya varsayımsal/gelecek sorusu ("kullanır mısınız?", "para verir misiniz?", "ne kadar öderdiniz?", "kullanacak mısın?", "ödemeye hazır mısınız?", "işinize yarar mı?", "sizce faydalı olur mu?", "arkadaşlarınıza önerir misiniz?"). Betik yalnızca kullanım/ödeme/niyet fiillerini işaretler; kibar istekler ("bahseder misiniz?", "anlatır mısınız?", "açar mısınız?") ve geçmiş zaman soruları serbesttir. Türkçe çekim zengin olduğu için desen her biçimi yakalayamaz ve nadiren yanlış alarm verebilir; kalanı denetçi değerlendirir.
 - `eb-economics` bloğu: LTV, CAC ve LTV/CAC yeniden hesaplanır ve VIABLE eşiği betiğin **kendi** hesabına uygulanır (±%5 tutarlılık toleransı eşiği aşmak için yığılamaz). Abonelik modelinde LTV hesabı atlanamaz; organik modelde de kötümser senaryo istenir. Dürüst bir `NOT_VIABLE` sonucu kullanıcı kararına (çıkış kodu 2) gider.
 - `eb-aso` bloğu: karakter sınırları ve iOS anahtar kelime alanının **bayt** sınırı (Türkçe karakterler 2 bayt sayılır), boşluk ve tekrar kontrolü.
-- 30'dan az farklı maddeli veya `FAIL` içeren mağaza ön denetimi (`**FAIL**`, `FAIL ❌` ve kapanış çizgisiz satırlar dahil).
+- 30'dan az farklı maddeli veya durum sütununda `FAIL` içeren mağaza ön denetimi (`**FAIL**`, `FAIL ❌`, `Başarısız`, `✗` ve kapanış çizgisiz satırlar dahil; kanıt metnindeki "1320×2868" veya "kaldı" sayılmaz).
 - Zaman-duyarlı fazlarda eksik veya 180 günden eski `Doğrulama tarihi`.
 - Kod kapsamdaysa `evidence/phase-N.md` içinde her komutun kendi `EXIT_CODE` satırıyla sırayla eşleşmesi.
 - Artefakttan eski, FAIL içeren, rubrik maddesini atlayan veya birden fazla maddeyi tek satıra toplayan denetim raporu.
 - `full_v1` modunda Gate A'dan önce Faz 5–8'e geçiş.
 - Kapılarda: `mark` sonrası değişmiş artefakt (sha256 parmak izi), eskimiş faz denetimi veya elle yazılmış `VERIFIED_PASS`.
 - Yazılım ve belge işi bitmeden `--blocked` ile kapatılmaya çalışılan faz; döngü sınırına takılmış fazın "insan adımı" diye yeniden etiketlenmesi; kullanıcı kararı (`--user-decision`) olmadan döngü sınırından sonra devam.
-- `state.json`'da elle değiştirilmiş kapsam (hedef fazlar, kod kapsamı, platformlar). Kapsam yalnızca `rescope` ile, gerekçe kaydıyla değişir.
+- Kullanıcının kabul etmediği `NOT_VIABLE` sonucu: `--user-decision` fazı kapatmaz; yalnızca `--accept-not-viable` kapatır ve bu kabul o andaki `eb-economics` rakamlarına bağlıdır (rakamlar değişirse geçersiz).
+- `state.json`'da elle değiştirilmiş kapsam (mod, hedef fazlar, kod kapsamı, platformlar). Kapsam yalnızca `rescope` ile değişir; yeni kapsam kayıtlı kapsamdan kurulur, önceki/sonraki değerler `scope_history`'ye yazılır ve elle yapılmış değişiklik `rescope` ile onaylanamaz (`rescope --restore`).
+- Yeniden `mark` edilen (geçen ya da kalan) fazdan sonra eskimiş Gate A/final durumu; `full_v1`'de Faz 1–4 kapanmadan Faz 5+.
 
 ## Geliştirme
 
@@ -85,6 +87,6 @@ claude plugin validate . --strict
 - Ajan gerçek kullanıcıyla görüşemez, mağazaya gönderim yapmaz ve hukuki onay veremez. Bu adımlar `BLOCKED_EXTERNAL` olarak raporlanır.
 - `references/` içindeki mağaza ücretleri, son tarihler ve yönerge numaraları 2026-12-03 tarihli bir anlık görüntüdür. Skill bunları her çalıştırmada resmi kaynaktan yeniden doğrulatır.
 - Doğrulayıcı kaliteyi değil yapıyı ve tutarlılığı ölçer. Kaliteyi bağımsız denetçi değerlendirir. Duman testinde betiğin geçirdiği jenerik bir Faz 1 artefaktını denetçi 7 maddenin 7'sinden FAIL verdi; bu bulgudan sonra kopya içerik denetimi betiğe eklendi.
-- `state.json` ve denetim raporları düz dosyadır. Parmak izi elle düzenlemeyi ve sonradan değişikliği yakalar, ama dosyalara yazma yetkisi olan kötü niyetli bir ajana karşı kriptografik bir güvence değildir.
+- `state.json` ve denetim raporları düz dosyadır. Parmak izi ve kapsam kaydı dikkatsiz elle düzenlemeyi ve sonradan değişikliği yakalar, ama dosyalara yazma yetkisi olan kötü niyetli bir ajana karşı kriptografik bir güvence değildir. `--user-decision`, `--accept-not-viable` ve `rescope --reason` metinleri kullanıcının sözlerini aktarmaya dayanır; betik bunların gerçekten kullanıcıdan geldiğini doğrulayamaz.
 
 Lisans: MIT

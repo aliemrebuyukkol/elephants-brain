@@ -238,7 +238,11 @@ class TestArtifacts(Base):
                   "Premium sürümü satın alır mıydınız?", "Ayda ne kadar öderdiniz?", "Bunu kullanacak mısın?",
                   "Bu özellik için ayda 50 TL para verir misiniz?", "Bu özelliğe gerçekten ihtiyaç duyar mısınız?",
                   "Bu fiyatı makul bulur musunuz?", "Kullanmayı düşünür müsünüz?", "Ödemeye hazır mısınız?",
-                  "Böyle bir çözüm işinize yarar mı?", "Would you pay for this?"):
+                  "Böyle bir çözüm işinize yarar mı?", "Would you pay for this?",
+                  "Sizce böyle bir uygulama faydalı olur mu?", "Bu özellik hayatınızı kolaylaştırır mı?",
+                  "Gelecekte böyle bir uygulamaya ihtiyacınız olacak mı?", "Uygulamayı arkadaşlarınızla paylaşır mısınız?",
+                  "Bu uygulamayı arkadaşlarınıza gösterir misiniz?", "Böyle bir özelliği bekler misiniz?",
+                  "Bu fiyat size makul gelir mi?", "İster misiniz?", "Rakipten bize geçer misiniz?"):
             self.assertTrue(vg.is_hypothetical(q), q)
 
     def test_mom_test_does_not_flag_honest_questions(self):
@@ -248,7 +252,11 @@ class TestArtifacts(Base):
                 "Daha önce denediğiniz alternatifler mi pahalıydı?", "Geçen hafta alacaklar müşteriden tahsil edilirken ne yaşadınız?",
                 "Şu anda bir uygulama kullanıyor musunuz?", "Yiyecek mi içecek mi aldınız?", "Ödemeler mi gecikti?",
                 "Son seferi bana anlatır mısınız?", "Ekranınızı gösterir misiniz?", "Bir örnek verir misiniz?",
-                "Eskiden ne yapardınız?"]:
+                "Eskiden ne yapardınız?", "Kendinizden biraz bahseder misiniz?", "Biraz daha detay verir misiniz?",
+                "Ne demek istediğinizi açar mısınız?", "Kullandığınız uygulamayı söyleyebilir misiniz?",
+                "Son faturanızı kontrol edebilir misiniz?", "Harcama notlarınıza birlikte bakar mısınız?",
+                "O günü detaylandırır mısınız?", "Ekran görüntüsünü atar mısınız?", "Deneyiminizi paylaşır mısınız?",
+                "Kullandığınız uygulamayı gösterir misiniz?", "Bu sorun ayda kaç kez olur?"]:
             self.assertFalse(vg.is_hypothetical(q), q)
 
     def test_bold_na_in_mandatory_section_fails(self):
@@ -262,6 +270,7 @@ class TestArtifacts(Base):
         self.write(1, make_artifact(1, {"EB-1.7": ""}))
         self.assertIn("[EB-1.7] Bölüm yüzeysel", self.check(1)[1])
         self.assertEqual(vg.split_sections("## [EB-1.7] V\n### Kaynaklar ve varsayımlar\n- a")["EB-1.7"], "")
+        self.assertIn("abonelik", vg.split_sections("## [EB-2.1] G\ngiriş\n### Gelir kaynakları\nabonelik ve reklam")["EB-2.1"])
 
     def test_na_without_colon_and_region_code(self):
         self.init()
@@ -270,6 +279,10 @@ class TestArtifacts(Base):
             self.write(1, make_artifact(1, {"EB-1.4": na}))
             self.assertIn("N/A olamaz", self.check(1)[1], na)
         self.assertIsNone(vg.NA_RE.match("- NA: 9,99 USD/ay (Kuzey Amerika)"))
+        for text in ("Uygulanamaz düzenlemeler (COPPA, HIPAA) tablonun sonunda listelenmiştir.",
+                     "Uygulanamaz durumlar şunlardır: a", "N/A olarak işaretlenen satır yoktur."):
+            self.assertIsNone(vg.NA_RE.match(text), text)
+        self.assertTrue(vg.NA_RE.match("**N/A** Rakip yok"))
 
     def test_short_rows_and_filler_cells_are_empty(self):
         table = ("| Ekran | Yükleniyor | Boş | Hata |\n| --- | --- | --- | --- |\n| Ana | İskelet |\n"
@@ -476,6 +489,17 @@ class TestPreauditAndEvidence(Base):
             self.assertIn("FAIL/başarısız madde", self.check(6)[1], bad)
         self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + preaudit_rows(35, "**PASS**")}))
         self.assertEqual(self.check(6)[0], 0)
+
+    def test_preaudit_reads_only_the_status_cell(self):
+        self.init(mode="targeted")
+        rows = preaudit_rows(39).replace("Durum |", "Durum (PASS/FAIL/PLANNED/N/A) |")
+        for ev in ("1320×2868 boyutunda yüklendi", "ANR oranı eşiğin altında kaldı", "Ödeme başarısız olduğunda hata gösteriliyor",
+                   "fail-safe çevrimdışı mod"):
+            body = rows.replace("Release build 5 üzerinde doğrulandı", ev)
+            self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + body}))
+            self.assertEqual(self.check(6)[0], 0, ev)
+        self.write(6, make_artifact(6, {"EB-6.4": FILLER + "\n\n" + rows + "\n| X40 | Manifest | FAIL | eksik |"}))
+        self.assertIn("(X40)", self.check(6)[1])
 
     def test_evidence_commands_must_pair_with_exit_codes(self):
         self.init("--code", mode="targeted", phases="5")
@@ -689,17 +713,118 @@ class TestMarkAndGates(Base):
         hist = [h["result"] for h in self.state()["phases"]["1"]["history"]]
         self.assertIn("USER_DECISION", hist)
 
-    def test_not_viable_accepted_by_user_passes_gates(self):
-        self.init(mode="targeted", phases="2")
-        art = make_artifact(2, {"EB-2.3": FILLER + "\n\n" + economics_block(cpi="2.10", conv="0.06", verdict="NOT_VIABLE")})
+    def not_viable(self, cpi="2.10", pess="1.40"):
+        art = make_artifact(2, {"EB-2.3": FILLER + "\n\n" + economics_block(cpi=cpi, conv="0.06", verdict="NOT_VIABLE", pess=pess)})
         self.write(2, art)
         self.audit("phase-2", list(vg.PHASES[2]["sections"]))
+
+    def test_not_viable_accepted_by_user_passes_gates(self):
+        self.init(mode="targeted", phases="2")
+        self.not_viable()
         self.assertEqual(self.mark("--phase", "2")[0], 2)
         self.assertEqual(self.state()["phases"]["2"]["status"], "BLOCKED_DECISION")
-        code, out = self.mark("--phase", "2", "--user-decision", "Kullanıcı NOT_VIABLE sonucu bilerek kabul etti; organik büyüme denenecek")
+        code, out = self.mark("--phase", "2", "--accept-not-viable", "Kullanıcı: 'bu rakamlarla devam, organik büyümeyi deneyeceğiz'")
         self.assertEqual(code, 0, out)
         self.audit("final", vg.GATE_RUBRIC["final"])
         self.assertEqual(self.mark("--gate", "final")[0], 0)
+
+    def test_user_decision_is_not_acceptance(self):
+        self.init(mode="targeted", phases="2")
+        self.not_viable()
+        self.mark("--phase", "2")
+        code, out = self.mark("--phase", "2", "--user-decision", "Kullanıcı fiyatı artırıp yeniden hesaplamamızı istedi")
+        self.assertEqual(code, 2, out)  # still NOT_VIABLE: back to the user, not closed on their behalf
+        self.assertEqual(self.state()["phases"]["2"]["status"], "BLOCKED_DECISION")
+
+    def test_acceptance_is_bound_to_the_numbers(self):
+        self.init(mode="targeted", phases="2")
+        self.not_viable()
+        self.mark("--phase", "2")
+        self.assertEqual(self.mark("--phase", "2", "--accept-not-viable", "Kullanıcı bu rakamlarla bilerek devam dedi")[0], 0)
+        time.sleep(1.1)
+        self.not_viable(cpi="9.00", pess="0.40")  # much worse numbers, re-audited
+        code, out = self.mark("--phase", "2")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.state()["phases"]["2"]["status"], "BLOCKED_DECISION")
+        self.assertIn("Faz 2", run("--dir", str(self.wd), "check", "--gate", "final")[1])
+
+    def test_accept_not_viable_needs_a_not_viable_result(self):
+        self.init(mode="targeted", phases="2")
+        self.assertIn("yalnızca Faz 2 BLOCKED_DECISION", self.mark("--phase", "2", "--accept-not-viable", "x" * 25)[1])
+        self.not_viable()
+        self.mark("--phase", "2")
+        self.write(2, make_artifact(2))  # model changed: now VIABLE
+        self.assertIn("NOT_VIABLE sonucu yok", self.mark("--phase", "2", "--accept-not-viable", "x" * 25)[1])
+
+    def test_failed_remark_invalidates_gates(self):
+        self.init()
+        for p in (1, 2, 3, 4):
+            self.pass_phase(p)
+        self.audit("gate-a", vg.GATE_RUBRIC["a"])
+        self.assertEqual(self.mark("--gate", "a")[0], 0)
+        self.write(3, make_artifact(3, {"EB-3.7": "Kısa etik notu."}))
+        self.audit("phase-3", list(vg.PHASES[3]["sections"]))
+        self.assertEqual(self.mark("--phase", "3")[0], 1)
+        self.assertEqual(self.state()["gate_a_status"], "PENDING")
+        self.write(5, make_artifact(5))
+        self.assertIn("Gate A PASS olmadan", self.check(5)[1])
+
+    def test_gate_a_precondition_needs_phases_closed(self):
+        self.init(mode="full_v1", phases="1-3")
+        for p in (1, 2, 3):
+            self.pass_phase(p)
+        self.audit("gate-a", vg.GATE_RUBRIC["a"])
+        self.assertEqual(self.mark("--gate", "a")[0], 0)
+        code, out = run("--dir", str(self.wd), "rescope", "--phases", "1-8", "--reason", "Kullanıcı tüm yaşam döngüsünü istedi")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.state()["gate_a_status"], "PENDING")
+        self.write(5, make_artifact(5))
+        st = self.state()
+        st["gate_a_status"] = "PASS"  # even a hand-set PASS does not skip phase 4
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        self.assertIn("Faz 4 VERIFIED_PASS değil", self.check(5)[1])
+
+    def test_rescope_cannot_launder_hand_edits(self):
+        self.init()
+        st = self.state()
+        st["mode"] = "targeted"
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        out = run("--dir", str(self.wd), "status")[1]
+        self.assertIn("rescope --restore", out)
+        self.assertIn("full_v1", out)
+        reason = "Kapsam kullanıcıyla gözden geçirildi, değişiklik yok"
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--reason", reason)[0], 1)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--phases", "1-6", "--reason", reason)[0], 1)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--restore")[0], 0)
+        st = self.state()
+        self.assertEqual(st["mode"], "full_v1")
+        self.assertEqual(st["scope_history"][-1]["discarded"]["mode"], "targeted")
+        self.write(5, make_artifact(5))
+        self.assertIn("Gate A", self.check(5)[1])
+        self.assertIn("değişmiyor", run("--dir", str(self.wd), "rescope", "--reason", reason)[1])
+
+    def test_rescope_platforms_and_mode_are_logged(self):
+        self.init("--platforms", "ios", mode="targeted", phases="6,7")
+        self.pass_phase(6)
+        code, out = run("--dir", str(self.wd), "rescope", "--platforms", "iOS,Android", "--mode", "audit_existing",
+                        "--reason", "Kullanıcı Android'i kapsama ekledi")
+        self.assertEqual(code, 0, out)
+        st = self.state()
+        self.assertEqual(st["phases"]["6"]["status"], "PENDING")
+        h = st["scope_history"][-1]
+        self.assertEqual((h["before"]["mode"], h["after"]["mode"]), ("targeted", "audit_existing"))
+        self.assertEqual(h["after"]["platforms"], ["android", "ios"])
+        self.assertEqual(run("--dir", str(self.wd), "status")[0], 0)
+
+    def test_legacy_state_without_scope_record(self):
+        self.init(mode="targeted", phases="1")
+        st = self.state()
+        del st["scope"], st["scope_fingerprint"]
+        (self.wd / "state.json").write_text(json.dumps(st), encoding="utf-8")
+        self.assertIn("--adopt", run("--dir", str(self.wd), "status")[1])
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--adopt", "--reason", "Kullanıcı mevcut kapsamı onayladı")[0], 0)
+        self.assertEqual(run("--dir", str(self.wd), "status")[0], 0)
+        self.assertEqual(run("--dir", str(self.wd), "rescope", "--adopt", "--reason", "Kullanıcı mevcut kapsamı onayladı")[0], 1)
 
     def test_remark_invalidates_passed_gates(self):
         self.init(mode="targeted", phases="8")
@@ -725,6 +850,9 @@ class TestMarkAndGates(Base):
         code, out = self.mark("--phase", "1", "--blocked", "Mom Test görüşmeleri insan tarafından yapılmalı")
         self.assertEqual(code, 1)
         self.assertIn("BLOCKED_EXTERNAL olamaz", out)
+        code, out = self.mark("--phase", "1")
+        self.assertNotIn("--blocked", out)
+        self.assertIn("UNVERIFIED", out)
 
     def test_gate_a_precondition_does_not_consume_attempts(self):
         self.init()

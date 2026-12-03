@@ -40,7 +40,15 @@ Gemini ile hazırlanan ilk taslak (v1.0.0) incelendi; bulunan eksikler bu sürü
   - Ekonomi: `nan`/`inf` ve negatif değişken maliyet reddediliyor; `1.200` gibi belirsiz sayılar açık bir mesajla reddediliyor.
   - Ön denetimde `FAILED`, `Başarısız`, `✗`, `NOT PASS` da başarısız sayılıyor; eksik hücreli kısa satırlar ve `&nbsp;`/`--` gibi dolgu hücreler boş sayılıyor; iki nokta üst üste olmadan yazılmış N/A ("N/A —", "Uygulanamaz.") yakalanıyor, "NA" bölge kodu N/A sayılmıyor; `### Kaynaklar` başlığı boş bölümü dolduramıyor.
   - EAA mikro işletme tanımı md. 3(23)'e göre düzeltildi (ciro **veya** bilanço toplamı).
-- 73 birim testi.
+- Üçüncü bağımsız inceleme (19 ajan) 13 bulgu doğruladı; hepsi düzeltildi:
+  - `--user-decision` artık `NOT_VIABLE` sonucunu kabul etmiyor; yalnızca kararı kaydedip deneme sayacını sıfırlıyor. Kabul için ayrı `--accept-not-viable` bayrağı var ve kabul o andaki `eb-economics` bloğunun özetine bağlı; rakamlar değişirse geçersizleşiyor.
+  - `rescope` elle değiştirilmiş kapsamı artık onaylamıyor: yeni kapsam kayıtlı `scope` kaydından kuruluyor, dört alanın hepsi önce/sonra olarak `scope_history`'ye yazılıyor, `--restore` elle değişikliği geri alıyor, `--adopt` kaydı olmayan eski dosyayı kullanıcı onayıyla kaydediyor. `--platforms` ve `--mode` eklendi; değişiklik Gate A ve finali `PENDING` yapıyor, etkilenen kapanmış fazları yeniden açıyor.
+  - Başarısız yeniden `mark` da Gate A ve finali `PENDING` yapıyor; `full_v1`'de Faz 5+ ayrıca Faz 1–4'ün `VERIFIED_PASS` olmasını istiyor.
+  - Mom Test: kibar istekler ("bahseder misiniz?", "açar mısınız?", "söyleyebilir misiniz?") artık yanlış alarm vermiyor; "sizce faydalı olur mu?", "arkadaşlarınıza önerir misiniz?", "bekler misiniz?", "ister misiniz?" yakalanıyor.
+  - Ön denetim yalnızca durum sütununu okuyor; kanıttaki "1320×2868", "kaldı", "başarısız olduğunda", "fail-safe" ve başlıktaki durum açıklaması artık FAIL sayılmıyor. Hata mesajı başarısız maddelerin kimliklerini veriyor.
+  - Bölümü yalnızca adanmış `Kaynaklar ve varsayımlar` başlığı bitiriyor (`### Gelir kaynakları` artık bölümü kesmiyor). N/A işaretinden sonra ayırıcı zorunlu ("Uygulanamaz düzenlemeler tabloda…" normal içerik).
+  - `full_v1`'de Faz 1–4 için PARTIAL denetim artık reddedilecek `--blocked` yolunu önermiyor.
+- 82 birim testi.
 
 ### İçerik doğruluğu (2026-12-03 tarihinde resmi kaynaklarla kontrol edildi)
 

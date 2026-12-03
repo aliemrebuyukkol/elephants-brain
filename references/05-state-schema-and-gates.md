@@ -26,7 +26,7 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
 
 ## 2. state.json şeması
 
-`verify_gate.py init` oluşturur. Elle düzenlemen gerekirse yalnızca `context` alanını güncelle; faz durumlarını yalnızca `mark` değiştirir. `mark`, fazı kapatırken artefakt ve kanıtın sha256 parmak izini kaydeder. Gate A ve final, kapanmış her fazı (artefakt kontrolleri, o fazın kendi denetim raporu ve parmak izi) yeniden denetler; elle yazılmış bir `VERIFIED_PASS` veya `mark` sonrası değişen bir artefakt kapıdan geçmez. `--platforms` yalnızca `ios` ve/veya `android` alır. `full_v1` modunda Faz 5+ hedefleniyorsa Faz 1–4 de hedefte olmalıdır. Kapsam alanları (`mode`, `target_phases`, `context.platforms`, `context.code_in_scope`) `scope_fingerprint` ile korunur; elle değiştirilirse her komut FAIL verir. Kapsam yalnızca `rescope` ile (kullanıcı onayı ve gerekçeyle, `scope_history`'ye yazılarak) değişir. Bir faz yeniden `mark` edilince geçmiş kapılar `PENDING` olur.
+`verify_gate.py init` oluşturur. Elle düzenlemen gerekirse yalnızca `context` içindeki kapsam dışı alanları (`target_regions`, `children_audience`, `paywall_model`, `tech_stack`, `sdk_inventory`, `assumptions`) güncelle; `context.platforms` ve `context.code_in_scope` kapsam alanıdır ve yalnızca `rescope` ile değişir. faz durumlarını yalnızca `mark` değiştirir. `mark`, fazı kapatırken artefakt ve kanıtın sha256 parmak izini kaydeder. Gate A ve final, kapanmış her fazı (artefakt kontrolleri, o fazın kendi denetim raporu ve parmak izi) yeniden denetler; elle yazılmış bir `VERIFIED_PASS` veya `mark` sonrası değişen bir artefakt kapıdan geçmez. `--platforms` yalnızca `ios` ve/veya `android` alır. `full_v1` modunda Faz 5+ hedefleniyorsa Faz 1–4 de hedefte olmalıdır. Kapsam alanları (`mode`, `target_phases`, `context.platforms`, `context.code_in_scope`) `scope` kaydında ve onun `scope_fingerprint` özetinde saklanır; dosyadaki değerler kayıttan farklıysa her komut farkı gösterip FAIL verir. Kapsam yalnızca `rescope` ile (kullanıcı onayı ve gerekçeyle) değişir: yeni kapsam kayıtlı kapsamdan kurulur, önceki ve sonraki dört alan `scope_history`'ye yazılır, Gate A ve final `PENDING` olur. Elle değiştirilmiş kapsam `rescope` ile onaylanamaz; `rescope --restore` kayıtlı kapsama döner (atılan değerler geçmişe yazılır). Kapsam kaydı olmayan eski bir dosya için `rescope --adopt --reason`. Platform değişince Faz 4–8'deki, kod kapsama alınınca kanıt isteyen kapanmış fazlar yeniden açılır. Bir faz yeniden `mark` edilince (sonuç ne olursa olsun) geçmiş kapılar `PENDING` olur; `full_v1`'de Faz 5+ ayrıca Faz 1–4'ün `VERIFIED_PASS` olmasını ister.
 
 ```json
 {
@@ -37,6 +37,9 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
   "current_phase": 1,
   "gate_a_status": "PENDING | PASS | FAIL",
   "final_audit_status": "PENDING | PASS | PARTIAL | FAIL",
+  "scope": {"mode": "…", "target_phases": [1, 2], "platforms": ["android", "ios"], "code_in_scope": false},
+  "scope_fingerprint": "sha256(scope); yalnızca init/rescope yazar",
+  "scope_history": [{"at": "…", "action": "change | restore | adopt", "before": {}, "after": {}, "reason": "…"}],
   "context": {
     "platforms": ["ios", "android"],
     "target_regions": ["TR", "EU"],
@@ -54,7 +57,8 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
       "attempts": 0,
       "open_gaps": [],
       "history": [],
-      "fingerprint": "sha256 (artefakt + kanıt), mark yazar; kapılar karşılaştırır"
+      "fingerprint": "sha256 (artefakt + kanıt), mark yazar; kapılar karşılaştırır",
+      "accepted_economics": "yalnızca Faz 2: {signature, result, user_words}; --accept-not-viable yazar, eb-economics değişince geçersiz"
     }
   }
 }
@@ -67,9 +71,9 @@ Bu dosya `scripts/verify_gate.py` ile birebir eşleşir. Rubrik kimlikleri deği
 - Her rubrik maddesi bir başlıktır ve kimliği köşeli parantez içinde taşır: `## [EB-2.3] Birim ekonomi tablosu`. Alt başlıklar (`###`) serbesttir. Bir bölüm, aynı veya daha üst düzeydeki bir sonraki başlıkta biter (kimliksiz olsa da), yani boş bir bölüm sonraki başlığın metnini sayamaz.
 - Her bölümde boşluklar hariç en az 150 karakter gerçek içerik olmalı.
 - Aynı paragraf (60+ karakterlik satır) birden fazla bölümde geçemez. Şablon metni her bölüme kopyalamak FAIL olur.
-- N/A yalnızca rubrikte "N/A olabilir" denen maddelerde kullanılır. Bölüm `N/A: <en az 60 karakterlik gerekçe>` ile başlar. Kalın yazım (`**N/A:**`) veya liste işareti de N/A sayılır; zorunlu bölümde N/A her biçimde FAIL'dir.
+- N/A yalnızca rubrikte "N/A olabilir" denen maddelerde kullanılır. Bölüm `N/A: <en az 60 karakterlik gerekçe>` ile başlar. İşaretin ardından bir ayırıcı (`:`, `—`, `-`, `.`, `,`) ya da kalın kapanış gelir: `**N/A:**`, `**N/A** …`, `N/A — …`, `Uygulanamaz. …` N/A sayılır; zorunlu bölümde N/A her biçimde FAIL'dir. "Uygulanamaz düzenlemeler tabloda…" gibi kelimeyle başlayan normal cümle N/A sayılmaz.
 - Yasak: TODO, TBD, FIXME, XXX (büyük harfle; "Ver todo" gibi yerelleştirilmiş metin ve "5XX XXX XX XX" gibi giriş maskeleri serbesttir), Lorem ipsum, "sonra yapılacak", "daha sonra eklenecek", `[buraya …]`, `<placeholder>`, kısaltılmış örnek listeler, boş/`-`/`?` tablo hücreleri.
-- Her artefaktın sonunda `## Kaynaklar ve varsayımlar` bölümü olur: kullanılan kaynaklar (URL + erişim tarihi) ve `ASSUMED`/`VERIFIED`/`UNVERIFIED` etiketli varsayımlar.
+- Her artefaktın sonunda `## Kaynaklar ve varsayımlar` bölümü olur (yalnızca bu adanmış başlık bölümü bitirir; `### Gelir kaynakları` gibi alt başlıklar bölüm içeriğidir): kullanılan kaynaklar (URL + erişim tarihi) ve `ASSUMED`/`VERIFIED`/`UNVERIFIED` etiketli varsayımlar.
 - Faz 2, 5, 6, 7 artefaktlarında zaman-duyarlı bilgiler için şu satır zorunludur: `Doğrulama tarihi: YYYY-MM-DD` (etiket kalın yazılabilir). Tarih 180 günden eski olamaz.
 - Tablolar GFM biçimindedir; satır başındaki `|` isteğe bağlıdır, satır içi kod (`` `a || b` ``) hücre ayırıcı sayılmaz.
 
@@ -117,7 +121,7 @@ Kurallar:
 - `NOT_VIABLE` dürüst bir sonuçtur. Betik `BLOCKED_DECISION` (çıkış kodu 2) döndürür ve kullanıcıdan karar istenir. Oranı tutturmak için varsayımları gerekçesiz iyileştirmek yasaktır. Denetçi, varsayım değişikliklerini kaynakla karşılaştırır.
 - `MODEL_TYPE` abonelikse (veya blokta herhangi bir abonelik alanı varsa) altı abonelik alanının hepsi sayısal olarak zorunludur; `LTV_METHOD` bunun yerine geçmez. `VARIABLE_COST_PER_PERIOD`, `CPI` ve `CAC` negatif olamaz; `nan`/`inf` sayı sayılmaz.
 - `1.200` veya `1,357` gibi tek ayırıcının ardından tam üç rakam gelen sayılar belirsizdir (1200 mü 1,2 mi?) ve reddedilir: binlik ayırıcı kullanma.
-- Kullanıcı `NOT_VIABLE` sonucunu bilerek kabul ederse orkestratör `mark --phase 2 --user-decision "<karar>"` çalıştırır; karar geçmişe yazılır ve faz bu kararla kapanır.
+- Kullanıcı modeli değiştirirse artefakt güncellenir ve `mark --phase 2 --user-decision "<karar>"` çalıştırılır: karar geçmişe yazılır, deneme sayacı sıfırlanır, faz yine doğrulanır (hâlâ `NOT_VIABLE` ise yeniden `BLOCKED_DECISION`). Kullanıcı `NOT_VIABLE` sonucunu bu rakamlarla bilerek kabul ederse `mark --phase 2 --accept-not-viable "<kullanıcının sözleri>"`: kabul `eb-economics` bloğunun özetine bağlanır, blok değişirse geçersizleşir.
 - Abonelik dışı modellerde (reklam, tek seferlik) abonelik girdileri yerine `LTV_METHOD:` satırıyla hesap yöntemini açıkla. Betik bu durumda CAC ve oran aritmetiğini denetler; LTV'nin doğruluğunu denetçi değerlendirir.
 - Yalnızca organik edinim planlanıyorsa: `CPI: 0`, `CAC: 0`, `ORGANIC_ONLY_JUSTIFICATION:` ve `PESSIMISTIC_NET_LTV:` zorunludur. `VIABLE` için net LTV ve kötümser net LTV pozitif olmalıdır.
 
@@ -174,7 +178,7 @@ ZORUNLU DÜZELTME LİSTESİ:
 
 Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satırı** (ilk hücrede yalnızca o kimlik) ve o satırda `PASS`; hiçbir satırda `FAIL` veya `PARTIAL` olmaması; raporun artefakt ve kanıt dosyalarından daha yeni olması. Kalın yazım (`**PASS**`) kabul edilir.
 
-`PARTIAL` yalnızca `mark --phase N --blocked` için kullanılır (`full_v1`'de Faz 1–4 engelli kapatılamaz). Denetçi bu durumu `check --phase N --pending-human` ile doğrular. PARTIAL bir denetimle düz `mark` reddedilir ve deneme sayılmaz: yazılım ve belge işi eksiksiz, kalan tek şey insan adımıysa denetçi o maddeleri `PARTIAL` ve `GENEL KARAR: PARTIAL` yazar. Bu durumda betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve raporda hiç `FAIL` olmamasını şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` ve `VERIFIED_PASS` durumları `--blocked` ile değiştirilemez.
+`PARTIAL` yalnızca `mark --phase N --blocked` için kullanılır (`full_v1`'de Faz 1–4 engelli kapatılamaz: insan adımını artefaktta UNVERIFIED/plan olarak yaz ve PASS/FAIL denetimi iste). Denetçi bu durumu `check --phase N --pending-human` ile doğrular. PARTIAL bir denetimle düz `mark` reddedilir ve deneme sayılmaz: yazılım ve belge işi eksiksiz, kalan tek şey insan adımıysa denetçi o maddeleri `PARTIAL` ve `GENEL KARAR: PARTIAL` yazar. Bu durumda betik artefaktın tüm kontrollerden (yalnızca komut kanıtı hariç) geçmesini ve raporda hiç `FAIL` olmamasını şart koşar. `BLOCKED_LOOP_LIMIT`, `BLOCKED_DECISION` ve `VERIFIED_PASS` durumları `--blocked` ile değiştirilemez.
 
 ## 7. Faz rubrikleri
 
@@ -184,7 +188,7 @@ Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satı
 
 - **EB-1.1** Problem, hedef kullanıcı ve yapılacak iş (JTBD): segment, bağlam, mevcut çözüm ve acı noktası.
 - **EB-1.2** Fırsat–Çözüm Ağacı (OST): hedef → fırsatlar → çözüm adayları → varsayım deneyleri.
-- **EB-1.3** Mom Test görüşme kılavuzu: geçmiş davranışa dayalı, her biri ayrı satırda ve `?` ile biten **en az 8 farklı soru** (yalnızca numarası ya da parantez içi eki değişen sorular tek sayılır). "Kullanır mısın / öder misin" gibi varsayımsal sorular yasak. Görüşmeler yapılmadıysa bu bir **plan**dır, sonuç gibi sunulmaz.
+- **EB-1.3** Mom Test görüşme kılavuzu: geçmiş davranışa dayalı, her biri ayrı satırda ve `?` ile biten **en az 8 farklı soru** (yalnızca numarası ya da parantez içi eki değişen sorular tek sayılır). "Kullanır mısın / öder misin / sizce faydalı olur mu / arkadaşlarına önerir misin" gibi varsayımsal sorular yasak. Kibar istekler ("bahseder misiniz?", "açar mısınız?", "gösterir misiniz?") serbesttir; betik yalnızca kullanım/ödeme/niyet fiillerini işaretler, gerisini denetçi değerlendirir. Görüşmeler yapılmadıysa bu bir **plan**dır, sonuç gibi sunulmaz.
 - **EB-1.4** Rakip ve mağaza yorumu analizi: en az 3 rakip, 1–3 yıldızlı yorumlardan çıkan tema tablosu ve farklılaşma.
 - **EB-1.5** Doğrulama deney planı: 4 günlük sprint (problem → eskiz → karar → prototip testi), başarı/başarısızlık eşikleri.
 - **EB-1.6** MVP kapsamı: "Dahil" ve "Kesinlikle hariç" tablosu, her satırda gerekçe.
@@ -244,7 +248,7 @@ Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satı
 - **EB-6.1** Test stratejisi (birim → entegrasyon → UI/E2E → gerçek cihaz) ve somut senaryolar (ödeme, izin reddi, çevrimdışı, geri yükleme).
 - **EB-6.2** Performans, kararlılık ve boyut bütçeleri (çökme/ANR, başlangıç süreleri, uygulama boyutu).
 - **EB-6.3** Platform/SDK uyum matrisi: hedef API, SDK/Xcode sürümü, faturalama kütüphanesi, gizlilik manifesti; tarihli kaynakla.
-- **EB-6.4** Mağaza ön denetimi: `references/04` listesindeki **en az 30 madde**, tabloda `| PASS |`, `| FAIL |`, `| PLANNED |` veya `| N/A |` durum sütunuyla. Tek bir `FAIL` bile fazı durdurur.
+- **EB-6.4** Mağaza ön denetimi: `references/04` listesindeki **en az 30 madde**, tabloda `| PASS |`, `| FAIL |`, `| PLANNED |` veya `| N/A |` durum sütunuyla (başlığı `Durum`/`Status` olan sütun; yoksa durum değeri taşıyan ilk hücre). Yalnızca durum hücresi okunur; madde ve kanıt metnindeki "1320×2868", "eşiğin altında kaldı" veya "fail-safe" sonucu etkilemez. Tek bir `FAIL` bile fazı durdurur ve hata mesajı o maddelerin kimliklerini verir.
 - **EB-6.5** Gizlilik etiketi / Data Safety eşlemesi: EB-5.7 SDK envanteriyle satır satır.
 - **EB-6.6** Test sonuçları kanıtı ve `evidence/phase-6.md`. *N/A olabilir* (kod kapsam dışı).
 
@@ -280,7 +284,7 @@ Betik şunları ister: `GENEL KARAR: PASS`; her rubrik kimliğinin **kendi satı
 | --- | --- | --- |
 | 0 | PASS | Sonraki adıma geçer |
 | 1 | FAIL | Eksik listesini uzman ajana verir, döngüye döner |
-| 2 | BLOCKED / PARTIAL | `BLOCKED_DECISION` → kullanıcıya seçenek sunar; `BLOCKED_LOOP_LIMIT` → kök neden raporu; ikisinde de kullanıcının kararından sonra `mark --user-decision`; `BLOCKED_EXTERNAL`/PARTIAL → insan adımlarını raporlar |
+| 2 | BLOCKED / PARTIAL | `BLOCKED_DECISION` → kullanıcıya seçenek sunar; `BLOCKED_LOOP_LIMIT` → kök neden raporu; kullanıcının kararından sonra `mark --user-decision` (model değişti) veya Faz 2'de `mark --accept-not-viable` (NOT_VIABLE bu rakamlarla kabul edildi); `BLOCKED_EXTERNAL`/PARTIAL → insan adımlarını raporlar |
 
 Komutlar:
 
@@ -291,8 +295,10 @@ python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --gate a|f
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N            # VERIFIED_PASS yazabilen tek komut
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N --blocked "insanın yapacağı adım"
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase N --user-decision "kullanıcının kararı"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --phase 2 --accept-not-viable "kullanıcının kendi sözleri"
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" check --phase N --pending-human [--with-audit]
-python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" rescope --phases 1-6 [--code|--no-code] --reason "kullanıcı onayı ve gerekçe"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" rescope [--phases 1-6] [--code|--no-code] [--platforms ios,android] [--mode targeted] --reason "kullanıcı onayı ve gerekçe"
+python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" rescope --restore     # elle değiştirilmiş kapsamı geri al
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" mark --gate a|final
 python3 "<SKILL_DIR>/scripts/verify_gate.py" --dir "<WORK_DIR>" status
 ```
