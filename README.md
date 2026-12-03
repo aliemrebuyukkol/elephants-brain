@@ -15,14 +15,14 @@ Her faz için döngü: **üret → `verify_gate.py check` → bağımsız denet�
 "Bana bir uygulama planı yaz" dendiğinde yapay zekâ genellikle düzgün görünen ama kimsenin denetlemediği bir belge üretir: tutmayan birim ekonomisi, "kullanır mıydınız?" gibi işe yaramaz görüşme soruları, mağaza kurallarına uymayan bir ödeme duvarı. elephants-brain işi aşamalara böler ve her aşamayı **işi yapan ajandan bağımsız** iki kontrolden geçirmeden kapatmaz.
 
 ```mermaid
-flowchart LR
-    I["İstek<br/>/elephants-brain …"] --> P["Uzman alt ajan<br/>artefaktı yazar"]
-    P --> B{"verify_gate.py<br/>check"}
-    B -- FAIL: eksik listesi --> P
-    B -- PASS --> D{"Bağımsız denetçi<br/>salt okunur"}
-    D -- FAIL: düzeltme listesi --> P
-    D -- PASS --> M["mark → VERIFIED_PASS<br/>+ sha256 parmak izi"]
-    M --> N["Sıradaki faz<br/>veya kapı"]
+flowchart TD
+    I["İstek: /elephants-brain …"] --> P["Uzman alt ajan artefaktı yazar"]
+    P --> B{"verify_gate.py check"}
+    B -- "FAIL: eksik listesi" --> P
+    B -- PASS --> D{"Bağımsız denetçi (salt okunur)"}
+    D -- "FAIL: düzeltme listesi" --> P
+    D -- PASS --> M["mark → VERIFIED_PASS + sha256 parmak izi"]
+    M --> N["Sıradaki faz veya kapı"]
 ```
 
 Gerçek bir çalıştırmadan örnekler (hayalî "Birikim" bütçe uygulaması):
