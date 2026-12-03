@@ -49,13 +49,12 @@ flowchart TB
     end
     FC{{"Final — çapraz denetim"}}
     K --> GA --> T --> FC
-    T -. "canlı veri keşfe döner" .-> K
 ```
 
 - **⏱** işaretli fazlarda mağaza ücretleri, SDK son tarihleri ve yasal tarihler çalışma anında resmi kaynaktan yeniden doğrulanır. Artefakta `Doğrulama tarihi:` yazılmazsa veya tarih 180 günden eskiyse faz geçmez.
 - **Gate A**, kod yazılmadan önce Faz 1–4'ün birbiriyle tutarlı olduğunu denetler. Ör. ödeme duvarı, kullanıcının ilk değeri gördüğü andan önce mi çıkıyor? MVP kapsamındaki her özelliğin bir ekranı var mı?
 - **Final**, fazlar arası tutarlılığı denetler. Ör. kodda kullanılan her SDK, App Privacy / Data Safety beyanında var mı?
-- Kesikli ok: yayından sonra canlı veri yeniden keşfe döner.
+- Yayından sonra (Faz 8) canlı veri yeniden Faz 1 keşfine beslenir; `dual_track` modunda iki hat paralel yürür.
 
 ## Bir fazın içi: kapalı doğrulama döngüsü
 
