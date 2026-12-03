@@ -242,8 +242,13 @@ def load_state(base: Path) -> Tuple[Optional[dict], List[str]]:
         return None, [f"state.json yok: {path} (önce `init` çalıştır)"]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        return None, [f"state.json geçersiz JSON: {exc}"]
+    except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError (e.g. saved as cp1254)
+        return None, [f"state.json geçersiz JSON/UTF-8: {exc} (`init --force` ile yeniden kur)"]
+    if not isinstance(data, dict):
+        return None, ["state.json bir JSON nesnesi değil (`init --force` ile yeniden kur)"]
+    if not isinstance(data.get("phases", {}), dict) or not all(
+            isinstance(ph, dict) for ph in (data.get("phases") or {}).values()):
+        return None, ["state.json phases alanı bozuk (`init --force` ile yeniden kur)"]
     errors = []
     for key in ("project_name", "mode", "target_phases", "phases", "context"):
         if key not in data:
@@ -557,13 +562,18 @@ _INTENT_STEMS = (r"(?:kullan|öde|satın al|al|abone ol|üye ol|kaydol|indir|yü
                  r"para ver|harca|yara|iste|bekle|düşün|ihtiyaç duy|ilgilen|bul|geç|değiştir|bırak|vazgeç|sil|hazır ol)")
 # Strong hypothetical cues: "böyle bir … olsa", "sizce", "gelecekte"; polite verbs after them stay free.
 _STRONG_CUE = r"(?:sizce|böyle bir|gelecekte|ileride|olsa(?:ydı)?|varsayalım|diyelim ki)"
+# Conditional premises: whatever follows them is hypothetical by construction, so the particle aorist
+# ("… olsa ona güvenir misiniz?") is flagged with any verb.
+_COND_CUE = r"(?:olsa(?:ydı)?|varsayalım|diyelim ki)"
 _POLITE_VERB = r"(?:anlat|göster|açıkla|bahsed|paylaş|söyle|detaylandır|hatırla|tarif|örnek ver|aç)"
 # 2nd-person aorist with the personal ending ("ödersiniz", "kullanırsın"); the particle form
 # ("… verir misiniz") is left to the intent-verb branch, since after a cue it is often a polite request.
 _AOR_2P = r"\w+?(?<!yo)rs[ıiuü]n(?:[ıiuü]z)?\b"
-# Polite requests built from noun + light verb ("örnek verir misiniz", "yardımcı olur musunuz").
-_POLITE_PHRASE_RE = re.compile(r"\b(?:örnek|tarif|yardımcı|bilgi|detay|açıklama)\w*\s+(?:ver|ed|ol|yap)\w*\s+m[ıiuü]\w*",
-                               re.IGNORECASE)
+# Polite requests built from noun + light verb, addressed to the interviewee ("örnek verir misiniz",
+# "yardımcı olur musunuz"). Third person ("… yardımcı olur mu?") and "your (payment) details"
+# ("bilgilerinizi verir misiniz") are not requests and stay in.
+_POLITE_PHRASE_RE = re.compile(r"\b(?:örnek|tarif|yardımcı|bilgi(?!\w*n[ıi]z)|detay|açıklama)\w*\s+(?:ver|ed|ol|yap)\w*\s+"
+                               + _P2, re.IGNORECASE)
 # Hypothetical cue + third-person evaluation: "Sizce böyle bir uygulama faydalı olur mu?"
 _HYPO_CUE = r"(?:sizce|böyle bir|bu (?:uygulama|özellik|ürün|fiyat|hizmet|çözüm)\w*|gelecekte|ileride|olsa(?:ydı)?)"
 _EVAL_VERBS = r"(?:olur|olacak|gelir|yarar|kolaylaştırır|çözer|ister|işe yarar)"
@@ -577,8 +587,9 @@ HYPOTHETICAL_PATTERNS = [
     re.compile(r"\b(?:arkadaş|çevre|başkalar|tanıdık)\w*\b[^?]*?\b(?:paylaş|göster|öner|tavsiye ed)\w*?(?<!yo)r\s+"
                + _P2, re.IGNORECASE),                                                               # arkadaşlarınıza önerir misiniz
     re.compile(r"\b" + _STRONG_CUE + r"\b[^?]*?\b(?!" + _POLITE_VERB + r")" + _AOR_2P, re.IGNORECASE),  # böyle bir … ödersiniz
-    re.compile(r"(?:\b(?:ödeme|para|ücret|abonelik)(?:[sy]?[ıiuü]|[sy]?[ae]|l[ae]r[ıi]?)?|\d+(?:[.,]\d+)?\s*(?:TL|₺|\$|€|USD|EUR|dolar|lira))"
-               r"\s+(?:(?!örnek|bilgi|detay)\w+\s+)?(?:yap|ver|öde|al)\w*?r\s+" + _P2, re.IGNORECASE),                                       # 50 TL verir misiniz
+    re.compile(r"\b" + _COND_CUE + r"\b[^?]*?\b\w+?(?<!yo)r\s+" + _P2, re.IGNORECASE),             # … olsa güvenir misiniz
+    re.compile(r"(?:\b(?:ödeme|para|ücret|abonelik|kart)\w*(?<![dt][ae]n)|\d+(?:[.,]\d+)?\s*(?:TL|₺|\$|€|USD|EUR|dolar|lira))"
+               r"\s+(?:(?!örnek|bilgi(?!\w*n[ıi]z)|detay)\w+\s+)?(?:yap|ver|öde|al)\w*?r\s+" + _P2, re.IGNORECASE),                                       # 50 TL verir misiniz
     re.compile(r"\b(?:iste|öner|tavsiye ed)\w*?(?<!yo)rs[ıiuü]n(?:[ıiuü]z)?\b", re.IGNORECASE),       # hangi özellikleri istersiniz
     re.compile(r"\b(?:would|will) you\b|\bhow much would\b", re.IGNORECASE),
 ]
@@ -727,8 +738,6 @@ PREAUDIT_NEGATIVE_RE = re.compile(r"^(?:(?:durum|status)\s*:\s*)?(?:FAIL\w*|BAŞ
 NEGATIVE_MARKS = ("✗", "✘", "❌", "⛔", "🔴")
 # Status column: a "Durum"/"Status" header wins over "Sonuç"/"Result".
 STATUS_HEADER_PRIMARY = re.compile(r"\b(?:durum\w*|status)\b", re.IGNORECASE)
-CHECKLIST_HEADER_RE = re.compile(r"\b(?:madde\w*|kanıt\w*|item|evidence|kontrol\w*)\b", re.IGNORECASE)
-CHECKLIST_ID_RE = re.compile(r"^[A-Z]{1,3}-?\d{1,3}$")
 LEGEND_HEADER_RE = re.compile(r"\b(?:anlam\w*|açıklama\w*|meaning|legend|lejant)\b", re.IGNORECASE)
 STATUS_HEADER_SECONDARY = re.compile(r"\b(?:sonuç\w*|results?)\b", re.IGNORECASE)
 # Without a status header, only a cell that is *just* a status value counts (never prose).
@@ -747,6 +756,20 @@ def _status_cell_negative(raw: str) -> bool:
 def _is_status_token(raw: str) -> bool:
     cleaned = clean_cell(raw)
     return bool(STATUS_TOKEN_RE.match(cleaned)) or (not cleaned and _status_cell_negative(raw))
+
+
+def _is_status_legend(heads: List[str], statuses, values: List[str]) -> bool:
+    """A legend is recognised by its shape, not by header words: a 'meaning' column, 3-5 rows,
+    a short code without digits in the first column (P, F, ✅ — never an item id like C01) and a
+    bare, distinct status token in every row (never an annotated result like "FAIL (v7.1.1)")."""
+    if not any(LEGEND_HEADER_RE.search(h) for h in heads) or not 3 <= len(statuses) <= 5:
+        return False
+    if len(set(values)) != len(values):
+        return False
+    for rid, cell in statuses:
+        if len(rid) > 3 or any(ch.isdigit() for ch in rid) or not _is_status_token(cell):
+            return False
+    return True
 
 
 def _preaudit_tables(section: str):
@@ -780,10 +803,7 @@ def check_store_preaudit(section: str) -> List[str]:
                 cell = next((c for c in cells[1:] if _is_status_token(c)), "")
             statuses.append((clean_cell(cells[0]) if cells else "?", cell))
         values = [clean_cell(c).upper() or c.strip() for _, c in statuses]
-        legend_header = any(LEGEND_HEADER_RE.search(h) for h in heads)
-        checklist_like = (any(CHECKLIST_HEADER_RE.search(h) for h in heads)
-                          or any(CHECKLIST_ID_RE.match(rid) for rid, _ in statuses))
-        if legend_header and not checklist_like and 3 <= len(rows) <= 5 and len(set(values)) == len(values):
+        if _is_status_legend(heads, statuses, values):
             continue  # a status legend (PASS / FAIL / PLANNED / N/A explained), not checklist items
         for rid, cell in statuses:
             if _status_cell_negative(cell):
@@ -1205,7 +1225,9 @@ def cmd_init(args) -> int:
     if (base / "state.json").exists():
         try:
             previous = json.loads((base / "state.json").read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):  # ValueError covers JSONDecodeError and UnicodeDecodeError
+            previous = None
+        if not isinstance(previous, dict):
             previous = {"unreadable": True}
     for sub in ("artifacts", "audits", "evidence"):
         (base / sub).mkdir(parents=True, exist_ok=True)
@@ -1245,9 +1267,11 @@ def cmd_init(args) -> int:
     sign_scope(state)
     if previous is not None:
         old_history = previous.get("scope_history") if isinstance(previous.get("scope_history"), list) else []
-        state["scope_history"] = old_history + [{
-            "at": _now_iso(), "action": "reinit", "before": previous.get("scope") if isinstance(previous, dict) else None,
-            "after": state["scope"], "reason": "init --force: tüm fazlar ve kapılar yeniden doğrulanır"}]
+        entry = {"at": _now_iso(), "action": "reinit", "before": previous.get("scope"),
+                 "after": state["scope"], "reason": "init --force: tüm fazlar ve kapılar yeniden doğrulanır"}
+        if previous.get("unreadable"):
+            entry["previous_unreadable"] = True
+        state["scope_history"] = old_history + [entry]
     save_state(base, state)
     print(f"PASS: {base / 'state.json'} oluşturuldu (mod={args.mode}, fazlar={targets}).")
     return EXIT_PASS
@@ -1276,7 +1300,7 @@ def cmd_check(args) -> int:
         return _report(not errors, f"gate {args.gate}", errors)
     phase = int(args.phase)
     errors, decision = check_phase(base, phase, state, skip_evidence=args.pending_human)
-    if state and not_viable_accepted(base, state["phases"].get(str(phase), {}), errors, decision):
+    if state and not s_errors and not_viable_accepted(base, state["phases"].get(str(phase), {}), errors, decision):
         print("  (NOT_VIABLE sonucu kullanıcı tarafından bu rakamlarla kabul edildi)")
         errors, decision = [], False
     errors = s_errors + errors

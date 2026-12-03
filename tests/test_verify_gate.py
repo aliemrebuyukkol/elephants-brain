@@ -246,7 +246,13 @@ class TestArtifacts(Base):
                   "Bu uygulama için ödeme yapar mısınız?", "Böyle bir uygulamayla ilgilenir misiniz?",
                   "Bu hizmete ayda 50 TL verir misiniz?", "Premium sürüme yükseltir misiniz?", "Ödemeye hazır olur musunuz?",
                   "Böyle bir uygulamaya ayda ne kadar ödersiniz?", "Hangi özellikleri görmek istersiniz?",
-                  "Hangi özellik olsa uygulamayı kullanırsınız?", "Kaç arkadaşınıza önerirsiniz?"):
+                  "Hangi özellik olsa uygulamayı kullanırsınız?", "Kaç arkadaşınıza önerirsiniz?",
+                  "Böyle bir uygulama size yardımcı olur mu?", "Bu uygulama size yardımcı olur mu?",
+                  "Bu uygulamaya ödeme bilgilerinizi verir misiniz?", "Böyle bir uygulamaya kart bilgilerinizi verir misiniz?",
+                  "Böyle bir uygulama olsa ona güvenir misiniz?", "Böyle bir uygulama olsa randevularınızı takip eder misiniz?",
+                  "Diyelim ki uygulama çıktı, ilk hafta kaç kez girer misiniz?", "Böyle bir uygulama olsa her gün açar mısınız?",
+                  "Bu uygulamaya ayda bir kahve parasını verir misiniz?", "Bu hizmetin ücretini verir misiniz?",
+                  "Bu hizmet için aylık ücretinizi verir misiniz?", "Bu uygulama için ödemenizi yapar mısınız?"):
             self.assertTrue(vg.is_hypothetical(q), q)
 
     def test_mom_test_does_not_flag_honest_questions(self):
@@ -265,7 +271,9 @@ class TestArtifacts(Base):
                 "Ödeme yaparken en son ne sorun yaşadınız?", "Böyle bir hizmete daha önce para verdiniz mi?",
                 "Böyle bir hatayı en son ne zaman gördünüz?", "Sizce o gün neden bu kararı verdiniz?",
                 "Böyle bir hizmetten haberdar mısınız?", "Böyle bir durumda örnek verir misiniz?",
-                "Sizce bu konuda yardımcı olur musunuz?", "Ödemelerinizden örnek verir misiniz?"]:
+                "Sizce bu konuda yardımcı olur musunuz?", "Ödemelerinizden örnek verir misiniz?",
+                "Bu konuda bilgi verir misiniz?", "Ödeme sürecinizle ilgili bilgi verir misiniz?", "Ödeme ekranını bana gösterir misiniz?",
+                "Paradan tasarruf ettiğiniz son ayı anlatır mısınız?", "Kartınızdan ödeme nasıl çekiliyor, anlatır mısınız?"]:
             self.assertFalse(vg.is_hypothetical(q), q)
 
     def test_bold_na_in_mandatory_section_fails(self):
@@ -533,6 +541,13 @@ class TestPreauditAndEvidence(Base):
         grouped = "| Kimlik | Madde | Durum | Kanıt / Açıklama |\n| --- | --- | --- | --- |\n" + "\n".join(
             f"| C{i:02d} | ortak {i} | {st} | not {i} |" for i, st in enumerate(("FAIL", "PASS", "N/A", "PLANNED"), 1))
         self.assertIn("(C01)", vg.check_store_preaudit(grouped + "\n\n" + std)[0])
+        for lg in ("| Kod | Kontrol durumu | Anlamı |\n| --- | --- | --- |\n| P | PASS | geçti |\n| F | FAIL | kaldı |\n| N | N/A | yok |\n\n",
+                   "| Kod | Durum | Anlamı | Kanıt beklentisi |\n| --- | --- | --- | --- |\n| P | PASS | geçti | ekran |\n"
+                   "| F | FAIL | kaldı | log |\n| N | N/A | yok | gerekçe |\n\n"):
+            self.assertEqual(vg.check_store_preaudit(lg + std), [], lg)
+        platform = ("| Gereksinim | Durum | Açıklama |\n| --- | --- | --- |\n| targetSdk | PASS (targetSdk 36) | a |\n"
+                    "| Play Billing | FAIL (v7.1.1) | b |\n| 16 KB sayfa | N/A | c |\n| Xcode | PASS (Xcode 26.1) | d |\n\n")
+        self.assertIn("(Play Billing)", vg.check_store_preaudit(platform + std)[0])
         fixed = std.replace("| X03 | madde 3 | PASS |", "| X03 | madde 3 | PASS (önceki ❌ düzeltildi) |")
         self.assertEqual(vg.check_store_preaudit(fixed), [])
 
@@ -894,6 +909,33 @@ class TestMarkAndGates(Base):
         self.assertIn("yeniden açılmasından önce", self.mark("--phase", "1")[1])
         self.assertEqual(self.state()["scope_history"][-1]["action"], "reinit")
 
+
+    def test_broken_state_file_reports_and_init_force_recovers(self):
+        self.init()
+        sj = self.wd / "state.json"
+        for raw in ('{"project_name": "X", "context": {"assumptions": ["Kullanıcı ağırlıklı Türkiye"]}}'.encode("cp1254"),
+                    b"[]", b'"x"', b'{"project_name": "X", "phases": null}'):
+            sj.write_bytes(raw)
+            code, out = run("--dir", str(self.wd), "status")
+            self.assertNotIn("Traceback", out, raw)
+            self.assertNotEqual(code, 0, raw)
+            code, out = run("--dir", str(self.wd), "init", "--project", "X", "--mode", "targeted", "--phases", "1",
+                            "--platforms", "ios", "--force")
+            self.assertEqual(code, 0, out)
+            entry = json.loads(sj.read_text(encoding="utf-8"))["scope_history"][-1]
+            self.assertEqual(entry["action"], "reinit")
+            self.assertTrue(entry.get("previous_unreadable") or raw.startswith(b'{"project_name": "X", "phases"'), raw)
+
+    def test_check_reports_missing_phases_key(self):
+        self.init()
+        sj = self.wd / "state.json"
+        data = json.loads(sj.read_text(encoding="utf-8"))
+        del data["phases"]
+        sj.write_text(json.dumps(data), encoding="utf-8")
+        code, out = self.check(1)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("alan eksik: phases", out)
     def test_check_honours_accepted_not_viable(self):
         self.init(mode="targeted", phases="2")
         self.not_viable()

@@ -63,7 +63,11 @@ Gemini ile hazırlanan ilk taslak (v1.0.0) incelendi; bulunan eksikler bu sürü
   - Dördüncü turda eklenen Mom Test dalı geçmiş zaman sorularını ("verdiniz mi?", "gördünüz?") ve isim + hafif fiil kibar istekleri ("örnek verir misiniz?", "yardımcı olur musunuz?") yanlışlıkla işaretliyordu; düzeltildi.
   - Durum açıklama tablosu atlaması, madde/kanıt sütunlu ya da madde kimlikli (C01…) gerçek kontrol tablolarını artık atlamıyor; böylece FAIL gizlenemiyor.
   - Dosya zaman damgası ile saat arasındaki milisaniyelik farka 50 ms tolerans eklendi (CI'da kararsız test riskine karşı).
-- 92 birim testi.
+- Altıncı bağımsız inceleme (10 ajan) beşinci turun bütün bulgularını kapalı buldu; 6 yeni bulgu doğruladı (beşi beşinci turun yan etkisi), hepsi düzeltildi:
+  - `init --force`, UTF-8 olmayan (ör. cp1254 kaydedilmiş) veya nesne olmayan `state.json` karşısında çökmeden kurtarıyor ve geçmişe `previous_unreadable` yazıyor; `status`/`check` böyle bir dosyada iz dökmek yerine `init --force` öneriyor. `phases` alanı eksik dosyada `check` yeniden okunur hata raporu veriyor.
+  - Mom Test: kibar istek ayıklaması artık yalnızca karşıdakine yönelen istekleri ("yardımcı olur musunuz?") siliyor; "Böyle bir uygulama size yardımcı olur mu?" ve "ödeme/kart bilgilerinizi verir misiniz?" yeniden yakalanıyor. "olsa / varsayalım / diyelim ki" önermesinden sonra her fiil ("güvenir misiniz?", "takip eder misiniz?", "açar mısınız?") işaretleniyor. "kahve parasını / ücretinizi / ödemenizi verir-yapar mısınız" yakalanıyor; ayrılma hâli ("ödemelerinizden") serbest.
+  - Ön denetim: durum açıklama tablosu başlık kelimelerine göre değil biçimine göre tanınıyor (ilk sütunda rakamsız kısa kod, her satırda yalın ve farklı durum değeri). Açıklamalı platform gereksinimleri tablosundaki FAIL artık gizlenemiyor; "Kontrol durumu" veya "Kanıt beklentisi" sütunlu gerçek lejant yanlış FAIL vermiyor.
+- 94 birim testi.
 
 ### İçerik doğruluğu (2026-12-03 tarihinde resmi kaynaklarla kontrol edildi)
 
